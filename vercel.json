@@ -27,6 +27,14 @@
   },
   "routes": [
     {
+      "src": "/(.*)",
+      "headers": {
+        "Content-Security-Policy": "frame-ancestors 'self'",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "continue": true
+    },
+    {
       "src": "/api/(?!backend$|sync-worker$|exam-push-worker$)(.*)",
       "dest": "/api/backend?__catalystRoute=$1"
     },

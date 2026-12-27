@@ -19,6 +19,13 @@ export class ClassroomError extends Error {
 }
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+// Every member downloads the whole room document on each refresh, so one account must not be able to grow it freely.
+const limits = { roomsLed: 20, members: 500, reminders: 1000, pendingPerMember: 20, personalEvents: 1000 };
+
+function withinLimit(count: number, limit: number, message: string) {
+  if (count >= limit) throw new ClassroomError(409, message);
+}
+
 function boundedText(value: unknown, max: number) {
   return typeof value === 'string' && value.trim().length <= max ? value.trim() : '';
 }
@@ -154,9 +161,21 @@ export class ClassroomStorage {
         courseCode: boundedText(action.courseCode, 20), deadlines: [],
         members: [{ id: randomUUID(), studentId: user.studentId, name: user.name, role: 'cr' }],
       };
-      if (this.pool) await this.pool.query('INSERT INTO catalyst_classrooms VALUES ($1,$2,$3)',
-        [room.id, room.inviteToken, JSON.stringify(room)]);
-      else this.saveLocal({...this.local, rooms: [...this.local.rooms, room]});
+      const checkLimit = (led: number) =>
+        withinLimit(led, limits.roomsLed, 'You lead too many class groups. Delete one before creating another.');
+      if (this.pool) await this.transaction(async client => {
+        // Parallel requests from one student must not all pass the count before the first insert.
+        await client.query('SELECT pg_advisory_xact_lock(88153704, hashtext($1))', [user.studentId]);
+        checkLimit((await client.query<{ count: number }>(
+          "SELECT count(*)::int AS count FROM catalyst_classrooms WHERE (document->'members') @> $1::jsonb",
+          [JSON.stringify([{ studentId: user.studentId, role: 'cr' }])])).rows[0]!.count);
+        await client.query('INSERT INTO catalyst_classrooms VALUES ($1,$2,$3)',
+          [room.id, room.inviteToken, JSON.stringify(room)]);
+      });
+      else {
+        checkLimit(this.local.rooms.filter(item => item.members.some(member => member.studentId === user.studentId && member.role === 'cr')).length);
+        this.saveLocal({...this.local, rooms: [...this.local.rooms, room]});
+      }
       return room.id;
     }
     if (action.type === 'personal-add' || action.type === 'personal-remove' || action.type === 'personal-edit') {
@@ -168,6 +187,7 @@ export class ClassroomStorage {
           const changes = reviseEvent(item, action.revision, action.event);
           return events.map(event => event.id === item.id ? {...item, ...changes} : event);
         }
+        withinLimit(events.length, limits.personalEvents, 'Your personal calendar is full. Remove an old event first.');
         return [...events, { id: randomUUID(), ...eventInput(action.event) }];
       };
       if (this.pool) await this.transaction(async client => {
@@ -212,7 +232,9 @@ export class ClassroomStorage {
   private editRoom(room: Room, user: Student, action: Exclude<ClassroomAction, { type: 'create' | 'personal-add' | 'personal-remove' | 'personal-edit' }>) {
     const actor = room.members.find(member => member.studentId === user.studentId);
     if (action.type === 'join') {
-      if (!actor) room.members.push({ id: randomUUID(), studentId: user.studentId, name: user.name, role: 'member' });
+      if (actor) return;
+      withinLimit(room.members.length, limits.members, 'This class group is full.');
+      room.members.push({ id: randomUUID(), studentId: user.studentId, name: user.name, role: 'member' });
       return;
     }
     if (!actor) throw new ClassroomError(404, 'Class group could not be found.');
@@ -230,6 +252,9 @@ export class ClassroomStorage {
     }
     const canPublish = actor.role !== 'member';
     if (action.type === 'add') {
+      withinLimit(room.deadlines.length, limits.reminders, 'This class calendar is full. Remove old reminders first.');
+      if (!canPublish) withinLimit(room.deadlines.filter(item => !item.isApproved && item.authorId === user.studentId).length,
+        limits.pendingPerMember, 'You have too many reminders waiting for approval.');
       room.deadlines.push({
         ...eventInput(action.event), id: randomUUID(), roomId: room.id, courseCode: room.courseCode,
         postedBy: actor.name, authorId: user.studentId, isApproved: canPublish, completedBy: [],
