@@ -73,6 +73,15 @@ export class SharedStorage {
     return JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8'));
   }
 
+  /** A record sealed with a replaced key can never be read again: treat it as absent, not as an outage. */
+  private openStored<T>(payload: string, context: string): T | undefined {
+    try { return this.open<T>(payload, context); }
+    catch {
+      console.warn(JSON.stringify({event:'stored_record_unreadable',kind:context.split(':')[0]}));
+      return undefined;
+    }
+  }
+
   ready() {
     this.setup ??= this.ensureSchema().catch(error => { this.setup = undefined; throw error; });
     return this.setup;
@@ -151,7 +160,7 @@ export class SharedStorage {
     const key = sessionKey(id);
     const {rows} = await this.pool.query<{payload:string}>(
       'DELETE FROM catalyst_captcha WHERE id=$1 AND expires_at > now() RETURNING payload', [key]);
-    return rows[0] ? this.open<T>(rows[0].payload, 'captcha:' + key) : undefined;
+    return rows[0] ? this.openStored<T>(rows[0].payload, 'captcha:' + key) : undefined;
   }
 
   async removeCaptcha(id: string) {
@@ -191,8 +200,9 @@ export class SharedStorage {
     await this.ready();
     const {rows} = await this.pool.query<{payload:string; revision:number; expires_at:Date}>(
       'SELECT payload, revision, expires_at FROM catalyst_sessions WHERE id=$1 AND expires_at > now()', [id]);
-    return rows[0] && {
-      state:this.open<T>(rows[0].payload, 'session:' + id),
+    const state = rows[0] && this.openStored<T>(rows[0].payload, 'session:' + id);
+    return rows[0] && state && {
+      state,
       revision:rows[0].revision,
       expiresAt:new Date(rows[0].expires_at).getTime(),
     };
@@ -225,9 +235,10 @@ export class SharedStorage {
           AND (j.dispatched_at IS NOT NULL OR j.status='running')
         WHERE s.id=$1 AND s.expires_at>now()`, [id]);
     const row = rows[0];
-    if (!row) return undefined;
+    const state = row && this.openStored<T>(row.payload, 'session:' + id);
+    if (!row || !state) return undefined;
     return {
-      state:this.open<T>(row.payload, 'session:' + id), revision:row.revision,
+      state, revision:row.revision,
       expiresAt:new Date(row.expires_at).getTime(),
       repository:new AcademicEventRepository(null, row.snapshot ?? undefined),
       dailyEnabled:row.daily_enabled ?? false, job:row.job ?? undefined,
@@ -319,9 +330,11 @@ export class SharedStorage {
   async examPushSubscriptions(owner:string) {
     await this.ready();
     const {rows}=await this.pool.query<{id:string;payload:string}>('SELECT id,payload FROM catalyst_exam_push WHERE owner=$1',[owner]);
-    return rows.map(({id,payload})=>{
-      const {academicSince,preferences,...subscription}=this.open<PushSubscription & {academicSince?:number;preferences?:AcademicPushPreferences}>(payload,'exam-push:'+id);
-      return {id,subscription,academicSince,preferences:readPushPreferences(preferences)};
+    return rows.flatMap(({id,payload})=>{
+      const stored=this.openStored<PushSubscription & {academicSince?:number;preferences?:AcademicPushPreferences}>(payload,'exam-push:'+id);
+      if(!stored)return [];
+      const {academicSince,preferences,...subscription}=stored;
+      return [{id,subscription,academicSince,preferences:readPushPreferences(preferences)}];
     });
   }
 
@@ -330,8 +343,8 @@ export class SharedStorage {
     return this.transaction(async client=>{
       const {rows}=await client.query<{payload:string}>('SELECT payload FROM catalyst_exam_push WHERE owner=$1 AND id=$2 FOR UPDATE',[owner,id]);
       if(!rows[0])return false;
-      const stored=this.open<PushSubscription & {academicSince?:number}>(rows[0].payload,'exam-push:'+id);
-      if(!stored.academicSince)return false;
+      const stored=this.openStored<PushSubscription & {academicSince?:number}>(rows[0].payload,'exam-push:'+id);
+      if(!stored?.academicSince)return false;
       await client.query('UPDATE catalyst_exam_push SET payload=$3 WHERE owner=$1 AND id=$2',[owner,id,this.seal({...stored,preferences:readPushPreferences(preferences)},'exam-push:'+id)]);
       return true;
     });

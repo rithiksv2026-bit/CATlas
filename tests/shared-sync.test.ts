@@ -13,6 +13,8 @@ import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
 import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
 import {MoodleError} from '../src/connectors/moodle/moodleClient.js';
 import {EventNormalizer} from '../src/adapters/normalizer.js';
+import {ChangeDetector} from '../src/engine/changeDetector.js';
+import {NotificationGenerator} from '../src/engine/notificationGenerator.js';
 import vercelBackend from '../api/backend.js';
 import * as queue from '@vercel/queue';
 import * as webPush from 'web-push';
@@ -332,6 +334,80 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await runExamPush(storage,{...message,dueAt:reminder.dueAt},reminder.dueAt);
     await runExamPush(storage,{owner,notificationId:notice.id},now+2000);
     expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it('queues and delivers an alert for a newly found assessment',async()=>{
+    vi.stubEnv('CATALYST_PUSH_PUBLIC_KEY','fixture-public-key');
+    vi.stubEnv('CATALYST_PUSH_PRIVATE_KEY','fixture-private-key');
+    vi.stubEnv('VERCEL','1');
+    const enqueue=vi.spyOn(queue,'send').mockResolvedValue({messageId:'fixture'});
+    const deliver=vi.spyOn(webPush,'sendNotification').mockResolvedValue({statusCode:201,headers:{},body:''});
+    enqueue.mockClear();deliver.mockClear();
+    const owner='ALERT_OWNER';
+    const now=Date.now();
+    const event={...EventNormalizer.normalizeAssignment({sourceEventId:'new-da',courseCode:'TEST1001',deadline:new Date(now+72*3600000).toISOString()},owner),personalCalendarVerified:true};
+    await storage.saveExamPush(owner,{endpoint:'https://fcm.googleapis.com/fcm/send/alert',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}},now-60000);
+    await storage.mutateRepository(owner,repo=>{
+      new ChangeDetector(repo,new NotificationGenerator(repo)).processBatch('lms',[event],false,false);
+      repo.setAcademicPushVisibility(owner,repo.getAllEvents(owner));
+    });
+    const notice=(await storage.getRepository(owner)).getAllNotifications(owner)[0]!;
+    await scheduleExamPush(storage,owner,now+1000);
+    const message={owner,notificationId:notice.id};
+    expect(enqueue).toHaveBeenCalledWith('catalyst-exam-push',message,expect.any(Object));
+    await runExamPush(storage,message,now+1000);
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(JSON.parse(deliver.mock.calls[0]![1] as string)).toMatchObject({title:'New assignment',url:'/assignments'});
+  });
+
+  it('treats records sealed with a replaced encryption key as signed out instead of failing every request',async()=>{
+    const retired=new SharedStorage(poolFor(db),randomBytes(32));
+    const token='retired-key-session';
+    const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/retired',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}};
+    await retired.createSession(sessionKey(token),'ROTATED_OWNER',{fixture:true},future());
+    await retired.saveExamPush('ROTATED_OWNER',subscription,Date.now());
+    await retired.putCaptcha('retired-attempt',{fixture:true},future());
+    const cookie='catalyst_session='+token;
+    expect((await request('/api/workspace',cookie)).status).toBe(401);
+    const session=await request('/api/auth/session',cookie);
+    expect(session.status).toBe(200);
+    expect(await session.json()).toMatchObject({authenticated:false});
+    expect(await storage.takeCaptcha('retired-attempt')).toBeUndefined();
+    expect(await storage.examPushSubscriptions('ROTATED_OWNER')).toEqual([]);
+    expect(await storage.updatePushPreferences('ROTATED_OWNER',sessionKey(subscription.endpoint),defaultPushPreferences)).toBe(false);
+  });
+
+  it('limits how much one student can add to stored calendars and class groups',async()=>{
+    const leader={studentId:'LIMIT_LEADER',name:'Fictional Leader'};
+    const member={studentId:'LIMIT_MEMBER',name:'Fictional Member'};
+    const event={title:'Fictional reminder',kind:'reminder',date:'2026-12-03'} as const;
+    const roomId=(await storage.classrooms.apply(leader,{type:'create',name:'Limited Class',courseCode:''}))!;
+    const token=(await storage.classrooms.snapshot(leader.studentId)).rooms[0]!.inviteToken;
+    await storage.classrooms.apply(member,{type:'join',token});
+    for(let i=0;i<20;i++)await storage.classrooms.apply(member,{type:'add',roomId,event});
+    await expect(storage.classrooms.apply(member,{type:'add',roomId,event})).rejects.toMatchObject({status:409});
+    await storage.classrooms.apply(leader,{type:'add',roomId,event});
+    for(let i=1;i<20;i++)await storage.classrooms.apply(leader,{type:'create',name:'Class '+i,courseCode:''});
+    await expect(storage.classrooms.apply(leader,{type:'create',name:'One more',courseCode:''})).rejects.toMatchObject({status:409});
+    await db.query('INSERT INTO catalyst_personal_calendar VALUES ($1,$2)',
+      [leader.studentId,JSON.stringify(Array.from({length:1000},(_,i)=>({...event,id:String(i)})))]);
+    await expect(storage.classrooms.apply(leader,{type:'personal-add',event})).rejects.toMatchObject({status:409});
+    await storage.classrooms.apply(leader,{type:'personal-remove',eventId:'0'});
+    await storage.classrooms.apply(leader,{type:'personal-add',event});
+  });
+
+  it('still schedules the daily sync when the reminder sweep cannot be queued',async()=>{
+    vi.stubEnv('CATALYST_PUSH_PUBLIC_KEY','fixture-public-key');
+    vi.stubEnv('CATALYST_PUSH_PRIVATE_KEY','fixture-private-key');
+    vi.stubEnv('VERCEL','1');
+    const enqueue=vi.spyOn(queue,'send').mockImplementation(async topic=>{
+      if(topic==='catalyst-exam-push')throw new Error('Synthetic queue outage');
+      return {messageId:'fixture'};
+    });
+    enqueue.mockClear();
+    const response=await request('/api/internal/daily-sync',undefined,{headers:{Authorization:'Bearer synthetic-cron-secret'}});
+    expect(enqueue.mock.calls.map(([topic])=>topic)).toEqual(['catalyst-exam-push','catalyst-sync']);
+    expect(response.status).toBe(202);
   });
 
   it('catches up a short-notice quiz without scheduling two overdue reminders, and handles overnight quiet hours in IST',()=>{

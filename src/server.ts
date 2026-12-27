@@ -47,9 +47,15 @@ export const vtopConnector = new VtopConnector();
 const app = express();
 if (process.env.VERCEL === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  // vercel.json sets the same headers for pages that Vercel serves without this server.
+  // 'self' keeps the intro animation frame working.
+  res.set('Content-Security-Policy', "frame-ancestors 'self'");
+  res.set('X-Content-Type-Options', 'nosniff');
+  next();
+});
 app.use('/api', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  res.set('X-Content-Type-Options', 'nosniff');
   next();
 });
 app.use(express.json({limit:'128kb'}));
@@ -1106,7 +1112,8 @@ app.get('/api/internal/daily-sync', handleAsync(async (req,res) => {
   if (!store) return res.status(503).end();
   await store.sweepExpired();
   const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  await queueExamPushSweep('',day);
+  // Reminders and the academic sync are independent: an outage of one must not cancel the other for the day.
+  await queueExamPushSweep('',day).catch(()=>console.error(JSON.stringify({event:'exam_push_sweep_failed',day})));
   if (!dailyAllowed()) return res.json({queued:0,enabled:false});
   if (process.env.VERCEL === '1') {
     await send(queueTopic,{daily:day},{idempotencyKey:'daily-' + day});

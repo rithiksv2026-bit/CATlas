@@ -1,6 +1,7 @@
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
 import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
 import {beforeAll,afterAll,beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
 import type {Server} from 'node:http';
 import {app,appSessions,repository} from '../src/server.js';
 import * as vtopAuth from '../src/connectors/vtop/vtopAuth.js';
@@ -26,6 +27,14 @@ const request=(path:string,token?:string,options:RequestInit={})=>fetch(base+pat
 });
 
 describe('Real local HTTP security boundaries (fictional users only)',()=>{
+  it('stops other sites from framing CATlas pages in both deployments',async()=>{
+    const policy="frame-ancestors 'self'";
+    const page=await request('/dashboard');
+    expect(page.headers.get('content-security-policy')).toBe(policy);
+    expect(page.headers.get('x-content-type-options')).toBe('nosniff');
+    const {routes}=JSON.parse(readFileSync('vercel.json','utf8'));
+    expect(routes[0]).toMatchObject({src:'/(.*)',continue:true,headers:{'Content-Security-Policy':policy,'X-Content-Type-Options':'nosniff'}});
+  });
   it('persists opt-in planner alerts and bulk reads for only the authenticated student',async()=>{
     loginSession('alert-a','ALERT_A');
     loginSession('alert-b','ALERT_B');
