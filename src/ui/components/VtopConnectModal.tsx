@@ -215,6 +215,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }
 
     setErrorMessage(res.message || 'VTOP authentication failed.');
+    if (res.error === 'VTOP_RATE_LIMITED') { setSessionId(null); setCaptchaImage(null); setCaptchaStr(''); return; }
     await prepareSignIn(false);
   };
 
@@ -313,6 +314,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
               )}
             </div>
 
+            <p className="text-xs text-[var(--text-muted)]">If verification fails, CATlas loads a fresh CAPTCHA while keeping your sign-in details. Enter the new characters to continue.</p>
             {errorMessage && <p role="alert" className="text-sm text-[var(--bad)]">{errorMessage}</p>}
 
             <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">

@@ -466,7 +466,8 @@ export async function authenticateVtop(
   username: string,
   password: string,
   captchaStr: string,
-  takeAttempt?: (id:string)=>Promise<VtopSessionState | undefined>
+  takeAttempt?: (id:string)=>Promise<VtopSessionState | undefined>,
+  retryCaptcha?: () => Promise<{sessionId:string; captcha:string}>
 ): Promise<VtopAuthResult> {
   const cached = takeAttempt ? await takeAttempt(sessionId) : sessionMap.get(sessionId);
   if (!takeAttempt) sessionMap.delete(sessionId);
@@ -519,24 +520,37 @@ export async function authenticateVtop(
       visitedHtml.push(destPage.body);
     }
 
+    if (destPage.statusCode === 429) {
+      return {success:false,error:'VTOP_RATE_LIMITED',message:'VTOP is limiting sign-in requests. Try again later.'};
+    }
     const pageHtml = visitedHtml.join('\n');
     const failure = vtopLoginFailure(pageHtml);
     if (failure) {
-      if (failure.error === 'INVALID_CAPTCHA') {
+      // Only one automatic retry after attended sign-in; never retry credentials, denial,
+      // rate limits or extra security challenges. The replacement is consumed
+      // in this request and never exposed as a second browser login token.
+      if (failure.error === 'INVALID_CAPTCHA' && retryCaptcha && destPage.statusCode < 400) {
         try {
-          const newSession = await initVtopSession();
-          const { solveCaptcha } = await import('./vtopCaptchaSolver.js');
-          const solvedCaptcha = await solveCaptcha(newSession.captchaImage);
-          return authenticateVtop(newSession.sessionId, username, password, solvedCaptcha, takeAttempt);
-        } catch (e) {
-          return { 
-            success: false, 
-            error: 'CAPTCHA_RETRY_FAILED', 
-            message: 'VTOP captcha auto-retry failed. Please enter the new captcha manually.' 
-          };
+          const retry = await retryCaptcha();
+          const result = await authenticateVtop(retry.sessionId, username, password, retry.captcha);
+          if(process.env.VERCEL==='1')console.info(JSON.stringify({event:'vtop_captcha_retry',outcome:result.success?'verified':'rejected',reason:result.success?undefined:result.error}));
+          return result;
+        } catch (error) {
+          if(process.env.VERCEL==='1')console.info(JSON.stringify({event:'vtop_captcha_retry',outcome:'manual_required',reason:error instanceof VtopLoginRateLimit?'rate_limited':'challenge_not_recognized_or_unavailable'}));
+          if (error instanceof VtopLoginRateLimit) return {success:false,error:'VTOP_RATE_LIMITED',message:'VTOP is limiting sign-in requests. Try again later.'};
+          return failure;
         }
       }
       return failure;
+    }
+    if (visitedLoginAgain || destPage.statusCode === 401 || destPage.statusCode === 403) {
+      return { success:false,error:'AUTH_FAILED',message:'VTOP did not complete this sign-in. Use the new CAPTCHA and try again.' };
+    }
+    if (destPage.statusCode >= 500) {
+      return { success:false,error:'UPSTREAM_ERROR',message:'VTOP could not process sign-in right now. Try again later.' };
+    }
+    if (destPage.statusCode >= 300) {
+      return { success:false,error:'AUTH_RESPONSE_UNRECOGNIZED',message:'VTOP returned an unexpected sign-in response. Try again.' };
     }
 
     // The authenticated landing page already contains the session fields in the
@@ -550,7 +564,16 @@ export async function authenticateVtop(
         headers: { Cookie: currentCookies.join('; '), Referer: `https://${VTOP_HOST}/vtop/login` },
       });
       currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
-      if ([404,405].includes(verified.statusCode)) {
+      // A successful HTTP response may be an application shell rather than the
+      // authenticated student page. Check the second official page only when
+      // the first response is inconclusive, never on a visible sign-in or denial.
+      const visible = verified.statusCode === 200 ? visibleVtopResponse(verified.body).text : '';
+      const inconclusiveShell = verified.statusCode === 200 &&
+        !authenticatedPage(verified.body) &&
+        !studentLoginForm(verified.body) &&
+        !vtopLoginFailure(verified.body) &&
+        !/access\s*(?:is\s*)?denied|not\s*authorized|unauthorized|forbidden|session\s*(?:has\s*)?expired|security\s*check/i.test(visible);
+      if ([404,405].includes(verified.statusCode) || inconclusiveShell) {
         verified = await makeHttpsRequest('/vtop/content', {headers:{Cookie:currentCookies.join('; '),Referer:`https://${VTOP_HOST}/vtop/login`}});
         currentCookies = mergeCookies(currentCookies, verified.headers['set-cookie']);
       }

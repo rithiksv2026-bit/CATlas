@@ -1031,6 +1031,21 @@ describe('React authentication state',()=>{
     }
   });
 
+  it('shows an actionable partial sync diagnosis rather than implying a disconnected portal', () => {
+    state.mockApp.sourceReports.lms = {status:'degraded',isConfigured:true,itemsDetected:0,lastErrorMessage:'Connected; partial sync: the enrolled course list could not be verified. Previously verified records are retained.'};
+    render(<SourcesScreen onOpenVtop={vi.fn()} />);
+    expect(screen.getByText('PARTIAL SYNC')).toBeDefined();
+    expect(screen.getByText('Connected · partial sync')).toBeDefined();
+    expect(screen.getByText(/the enrolled course list could not be verified/)).toBeDefined();
+    cleanup();
+    state.mockApp.sourceReports.lms = {status:'degraded',isConfigured:true,itemsDetected:0,calendarVerifiedAt:'2026-12-19T12:30:00.000Z',calendarAssessmentCount:0,courseMapping:[{title:'Synthetic Course',instructors:['Iris Example'],candidateCodes:['TEST1001'],state:'instructor_mismatch_or_ambiguous'}]};
+    render(<SourcesScreen onOpenVtop={vi.fn()} />);
+    expect(screen.getByText(/no assessment records returned/)).toBeDefined();
+    expect(screen.getByText('Course verification · 0/1 current subjects matched · 1 enrolled')).toBeDefined();
+    expect(screen.getByText('Synthetic Course')).toBeDefined();
+
+  });
+
   it('connects LMS directly via modal and shows tracked item counts on degraded LMS/VITOL cards', async () => {
     state.mockApp.sourceReports.lms = { status: 'degraded', isConfigured: true, itemsDetected: 3, lastErrorMessage: 'Partial match.' };
     state.mockApp.sourceReports.vitol = { status: 'degraded', isConfigured: true, itemsDetected: 0 };

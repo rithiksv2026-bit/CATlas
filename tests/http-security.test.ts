@@ -1,6 +1,7 @@
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
 import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
 import {beforeAll,afterAll,beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
 import type {Server} from 'node:http';
 import {app,appSessions,repository} from '../src/server.js';
 import * as vtopAuth from '../src/connectors/vtop/vtopAuth.js';
@@ -26,6 +27,14 @@ const request=(path:string,token?:string,options:RequestInit={})=>fetch(base+pat
 });
 
 describe('Real local HTTP security boundaries (fictional users only)',()=>{
+  it('stops other sites from framing CATlas pages in both deployments',async()=>{
+    const policy="frame-ancestors 'self'";
+    const page=await request('/dashboard');
+    expect(page.headers.get('content-security-policy')).toBe(policy);
+    expect(page.headers.get('x-content-type-options')).toBe('nosniff');
+    const {routes}=JSON.parse(readFileSync('vercel.json','utf8'));
+    expect(routes[0]).toMatchObject({src:'/(.*)',continue:true,headers:{'Content-Security-Policy':policy,'X-Content-Type-Options':'nosniff'}});
+  });
   it('persists opt-in planner alerts and bulk reads for only the authenticated student',async()=>{
     loginSession('alert-a','ALERT_A');
     loginSession('alert-b','ALERT_B');
@@ -207,6 +216,14 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     expect(response.status).toBe(200);expect(auth).not.toHaveBeenCalled();
     const data=await response.json();expect(data.statusReports.lms.isConfigured).toBe(false);expect(data.statusReports.vitol.isConfigured).toBe(false);
     expect(JSON.stringify(data)).not.toMatch(/privateVtop|privateAuthorized|exact VTOP password/);expect(JSON.stringify([...appSessions.values()])).not.toContain(' exact VTOP password ');
+  });
+  it('requires user-entered CAPTCHA even when older callers request automatic retry',async()=>{
+    const authenticate=vi.spyOn(vtopAuth,'authenticateVtop').mockResolvedValue({success:false,error:'INVALID_CAPTCHA'});
+    for(const legacy of [{},{autoCaptchaRetry:false},{autoCaptchaRetry:true}]) {
+      const response=await request('/api/sources/vtop/login',undefined,{method:'POST',headers:{Cookie:'catalyst_login=browser-attempt','Content-Type':'application/json'},body:JSON.stringify({sessionId:'browser-attempt',username:'SYNTHETIC',password:'fixture',captchaStr:'MANUAL',...legacy})});
+      expect(response.status).toBe(401);
+      expect(authenticate.mock.calls.at(-1)?.[5]).toBeUndefined();
+    }
   });
   it('does not send credentials to Moodle when VTOP rejects login and rejects separate cookie registration',async()=>{
     loginSession('token-a','STUDENT_A');

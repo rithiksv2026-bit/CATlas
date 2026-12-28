@@ -182,12 +182,11 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   const displayedAcademicEntries =
     academicCalendarByGroup[activeGroupId] ??
     academicCalendar.filter(e => !e.classGroupId || e.classGroupId === activeGroupId);
-  const autoLoadedAll = useRef(false);
-  const autoLoadingAll = useRef(false);
+  const autoLoadTried = useRef(false);
   useEffect(() => {
     const vtopReady = examSync?.status === 'live_synced' || examSync?.status === 'connected';
     if (!vtopReady) {
-      autoLoadedAll.current = false;
+      autoLoadTried.current = false;
       return;
     }
     if (
@@ -197,15 +196,11 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
       !loadingAcademicGroup &&
       displayedAcademicEntries.length === 0 &&
       typeof selectAcademicCalendarGroup === 'function' &&
-      !autoLoadedAll.current &&
-      !autoLoadingAll.current
+      !autoLoadTried.current
     ) {
-      autoLoadingAll.current = true;
-      void selectAcademicCalendarGroup('ALL').then((ok) => {
-        if (ok) autoLoadedAll.current = true;
-      }).finally(() => {
-        autoLoadingAll.current = false;
-      });
+      // One attempt only: a failure changes this effect's dependencies, so retrying here would loop against VTOP.
+      autoLoadTried.current = true;
+      void selectAcademicCalendarGroup(activeGroupId);
     }
   }, [
     isOffline,
@@ -214,6 +209,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     loadingAcademicGroup,
     displayedAcademicEntries.length,
     examSync?.status,
+    activeGroupId,
     selectAcademicCalendarGroup,
   ]);
   const groupLabelById = new Map(calendarGroups.map(g => [g.id, g.label]));

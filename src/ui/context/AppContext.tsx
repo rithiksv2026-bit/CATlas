@@ -88,6 +88,7 @@ interface AppContextType {
   events: CanonicalEvent[];
   academicCalendar: AcademicCalendarEntry[];
   academicCalendarGroups: AcademicCalendarGroup[];
+  academicCalendarGroupId: string;
   academicCalendarByGroup: Record<string, AcademicCalendarEntry[]>;
   loadingAcademicGroup: string | null;
   selectAcademicCalendarGroup: (groupId: string) => Promise<boolean>;
@@ -130,8 +131,11 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const authEpoch = useRef(0);
+  // Restarts the background effects, which capture authEpoch, when the same account signs in again.
+  const [signInCount, setSignInCount] = useState(0);
   const pendingLoginPreparation=useRef<Promise<VtopChallengeResult>|null>(null);
   const workspaceRead = useRef(0);
+  const loginPending = useRef(false);
   const finishedJob = useRef<string>(undefined);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -148,6 +152,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [events, setEvents] = useState<CanonicalEvent[]>([]);
   const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarEntry[]>([]);
   const [academicCalendarGroups, setAcademicCalendarGroups] = useState<AcademicCalendarGroup[]>(DEFAULT_CALENDAR_GROUPS);
+  const [academicCalendarGroupId, setAcademicCalendarGroupId] = useState('ALL');
+  // A group chosen on this page outranks the last one that the server loaded.
+  const calendarGroupChosen = useRef(false);
+  const applySavedCalendarGroup = (groupId: unknown) => {
+    if (!calendarGroupChosen.current) setAcademicCalendarGroupId(typeof groupId === 'string' && groupId ? groupId : 'ALL');
+  };
   const [academicCalendarByGroup, setAcademicCalendarByGroup] = useState<Record<string, AcademicCalendarEntry[]>>({});
   const [loadingAcademicGroup, setLoadingAcademicGroup] = useState<string | null>(null);
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
@@ -235,7 +245,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setWorkspaceExpiry(undefined);
     setOfflineSavedAt(null);
     setCurrentUser(null); setIsAuthenticated(false);
-    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
+    setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); calendarGroupChosen.current = false; setAcademicCalendarGroupId('ALL'); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
     syncLock.current=false; setSyncInProgress(false);
@@ -245,6 +255,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const refreshData = useCallback(async () => {
+    // The server replaces the session during sign-in. A read with the old cookie would sign the user out.
+    if (loginPending.current) return;
     const epoch = authEpoch.current;
     const request = ++workspaceRead.current;
     const isCurrent = () => epoch === authEpoch.current && request === workspaceRead.current;
@@ -280,6 +292,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setEvents(data.events);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : undefined));
+      applySavedCalendarGroup(data.academicCalendarGroupId);
       setAcademicCalendarByGroup(data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : {});
       setChanges(data.changes);
       setNotifications(data.notifications);
@@ -312,6 +325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setEvents(saved.events);
       setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(saved.academicCalendarGroups) ? saved.academicCalendarGroups : undefined));
+      applySavedCalendarGroup(saved.academicCalendarGroupId);
       setAcademicCalendarByGroup(saved.academicCalendarByGroup && typeof saved.academicCalendarByGroup === 'object' ? saved.academicCalendarByGroup : {});
       if (Array.isArray(saved.rooms)) setRooms(saved.rooms);
       if (Array.isArray(saved.personalEvents)) setPersonalEvents(saved.personalEvents);
@@ -500,18 +514,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const clean = groupId.trim();
     if (!clean) return false;
     if (isOffline || loadingAcademicGroup) return false;
-    if (clean === '__ALL_LOADED__') return true;
+    if (clean === '__ALL_LOADED__') { calendarGroupChosen.current = true; setAcademicCalendarGroupId(clean); return true; }
+    const choose = (group = clean) => {
+      if (clean === '__ALL_GROUPS__') return;
+      calendarGroupChosen.current = true;
+      setAcademicCalendarGroupId(group);
+    };
     const cached = academicCalendarByGroup[clean];
     if (Array.isArray(cached) && cached.length > 0) {
+      choose();
       setAcademicCalendar(cached);
       return true;
-    }
-    if (clean !== '__ALL_GROUPS__') {
-      const cached = academicCalendarByGroup[clean];
-      if (Array.isArray(cached) && cached.length > 0) {
-        setAcademicCalendar(cached);
-        return true;
-      }
     }
     const epoch = authEpoch.current;
     setLoadingAcademicGroup(clean);
@@ -520,6 +533,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ classGroupId: clean }),
+        signal: AbortSignal.timeout(45_000),
       });
       const data = await res.json().catch(() => null);
       if (epoch !== authEpoch.current) return false;
@@ -535,6 +549,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAcademicCalendarByGroup(current => ({ ...current, ...data.byGroup }));
       }
       if (Array.isArray(data.entries)) setAcademicCalendar(data.entries);
+      // The server falls back to another group for summer terms or while VTOP is busy.
+      const loaded = typeof data.classGroupId === 'string' && data.classGroupId ? data.classGroupId : clean;
+      choose(loaded);
+      if (loaded !== clean && clean !== '__ALL_GROUPS__') {
+        setFeedbackMessage({ text: 'VTOP did not return that calendar option. Showing the one that is available.', type: 'info' });
+      }
       return true;
     } catch {
       if (epoch !== authEpoch.current) return false;
@@ -622,7 +642,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const resume=()=>{void check();};
     window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
     return()=>{stopped=true;window.clearInterval(timer);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
-  },[isAuthenticated,isOffline,dailySync.available,dailySync.enabled,currentUser?.studentId]);
+  },[isAuthenticated,isOffline,dailySync.available,dailySync.enabled,currentUser?.studentId,signInCount]);
 
   const vtopConfigured = sourceReports.vtop?.isConfigured === true;
   const vtopStatus = sourceReports.vtop?.status;
@@ -657,7 +677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [isAuthenticated, isOffline, vtopConfigured, vtopStatus, refreshData]);
+  }, [isAuthenticated, isOffline, vtopConfigured, vtopStatus, refreshData, signInCount]);
 
   useEffect(() => {
     if (!isAuthenticated || activeScreen !== 'updates' || !plannerAlertsEnabled) return;
@@ -732,7 +752,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const loginVtop = async (params: VtopLoginFields) => {
     let chainingSync = false;
     try {
-      const epoch = ++authEpoch.current;
+      // Advance the epoch only once sign-in succeeds: a rejected attempt must not detach sync polling or keep-alive.
+      const epoch = authEpoch.current;
+      loginPending.current = true;
+      workspaceRead.current++;
       setIsLoading(true);
       setFeedbackMessage(null);
       const res = await fetch('/api/v1/login', {
@@ -742,6 +765,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         signal:AbortSignal.timeout(55_000),
       });
       const data = await res.json().catch(() => null);
+      loginPending.current = false;
       if (epoch !== authEpoch.current) return {success:false,error:'SESSION_CHANGED',message:'Your CATlas session changed. Start sign-in again.'};
       if (res.ok && data?.success === true && typeof data.user?.studentId === 'string') {
         const authedId = data.user.studentId;
@@ -783,7 +807,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           vtopConnected: data.report ? data.report.isConfigured : true,
         };
         const sameAccount=currentUser?.studentId===authedId;
-        if (!sameAccount) {setRooms([]);setPersonalEvents([]);setClassroomsLoading(true);}
+        if (!sameAccount) {
+          setRooms([]);setPersonalEvents([]);setClassroomsLoading(true);
+          calendarGroupChosen.current = false;
+          applySavedCalendarGroup(verifiedCopy?.academicCalendarGroupId);
+        }
+        setLoadingAcademicGroup(null);
         setCurrentUser(studentUser);
         setIsAuthenticated(true);
         syncLock.current=false;setSyncInProgress(false);
@@ -794,11 +823,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setEvents(verifiedCopy.events);
           setAcademicCalendar(Array.isArray(verifiedCopy.academicCalendar) ? verifiedCopy.academicCalendar : []);
           setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(verifiedCopy.academicCalendarGroups) ? verifiedCopy.academicCalendarGroups : undefined));
+          applySavedCalendarGroup(verifiedCopy.academicCalendarGroupId);
           setAcademicCalendarByGroup(verifiedCopy.academicCalendarByGroup && typeof verifiedCopy.academicCalendarByGroup === 'object' ? verifiedCopy.academicCalendarByGroup : {});
         } else if (!sameAccount) {
           setEvents([]);
           setAcademicCalendar([]);
           setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS);
+          setAcademicCalendarGroupId('ALL');
           setAcademicCalendarByGroup({});
         }
         if (!sameAccount) {setChanges([]);setNotifications([]);setPlannerAlertsEnabled(false);}
@@ -814,6 +845,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             events: data.events ?? verifiedCopy?.events ?? (sameAccount ? events : []),
             academicCalendar: Array.isArray(data.academicCalendar) ? data.academicCalendar : verifiedCopy?.academicCalendar ?? (sameAccount ? academicCalendar : []),
             academicCalendarGroups: Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : verifiedCopy?.academicCalendarGroups ?? (sameAccount ? academicCalendarGroups : []),
+            academicCalendarGroupId: sameAccount ? academicCalendarGroupId : verifiedCopy?.academicCalendarGroupId,
             academicCalendarByGroup: data.academicCalendarByGroup && typeof data.academicCalendarByGroup === 'object' ? data.academicCalendarByGroup : verifiedCopy?.academicCalendarByGroup ?? (sameAccount ? academicCalendarByGroup : {}),
             health: nextHealth,
             statusReports: nextReports,
@@ -821,6 +853,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         }
         authEpoch.current++;
+        setSignInCount(count => count + 1);
         const route=readPageRoute(window.location.pathname).screen;
         if (!joiningClass && !isAuthenticated && route!=='calendar') navigateTo('dashboard');
         if (data.syncDeferred) {
@@ -835,10 +868,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: true, syncSuccess: data.syncSuccess, message: data.message, eventCount: data.events?.length };
       } else {
         const msg = typeof data?.message === 'string' ? data.message : 'Could not complete VTOP sign-in. Try again.';
+        // Catch up on workspace reads that were held back during the attempt.
+        if (isAuthenticated) void refreshData();
         return { success: false, message: msg, error: typeof data?.error === 'string' ? data.error : undefined };
       }
     } catch {
       const msg = 'Could not reach CATlas for VTOP sign-in. Please try again.';
+      loginPending.current = false;
+      if (isAuthenticated) void refreshData();
       return { success: false, message: msg };
     } finally {
       if (!chainingSync) setIsLoading(false);
@@ -985,7 +1022,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', refreshClassrooms);
       controller.abort();
     };
-  }, [activeScreen, applyClassrooms, isAuthenticated, isOffline, currentUser?.studentId]);
+  }, [activeScreen, applyClassrooms, isAuthenticated, isOffline, currentUser?.studentId, signInCount]);
 
   useEffect(() => {
     if (!isAuthenticated || isOffline || !invite.current) return;
@@ -1017,6 +1054,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         events,
         academicCalendar,
         academicCalendarGroups,
+        academicCalendarGroupId,
         academicCalendarByGroup,
         loadingAcademicGroup,
         selectAcademicCalendarGroup,

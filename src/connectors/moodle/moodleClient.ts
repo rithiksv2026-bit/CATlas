@@ -1,6 +1,6 @@
 import {retryAfterAt} from '../retryAfter.js';
 import https from 'node:https';
-import { assessmentDetails, calendarLinkDates, moduleSectionTeacher } from './assessmentHtml.js';
+import { assessmentDetails, calendarLinkDates, moduleSectionTeacher, courseInstructorNames } from './assessmentHtml.js';
 import type {IncomingHttpHeaders} from 'node:http';
 import {vtopHttpsAgent,isTransientHttpStatus,isTransientNetError,mergeCookies,inputValue} from '../vtop/vtopAuth.js';
 
@@ -193,9 +193,7 @@ export class MoodleClient {
     if(session.host!==this.host)fail('AUTH_EXPIRED','University session belongs to another portal. Reconnect this source.');
     const page = await this.request(`/course/info.php?id=${courseId}`, session.cookies, undefined, undefined, timeout);
     if (/name=["']password["']/i.test(page)) fail('AUTH_EXPIRED','University session expired. Sign in again.');
-    const teachers = /<ul\b[^>]*class=["'][^"']*\bteachers\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i.exec(page)?.[1];
-    return teachers?.replace(/\s+/g, ' ').replace(/<\/li\s*>/gi, '\n')
-      .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/\b(?:Dr|Prof|Mr|Mrs|Ms)(?:\.\s*|\s+)/gi, '');
+    return courseInstructorNames(page);
   }
 
   private readonly coursePages = new Map<number, string>();
@@ -266,6 +264,7 @@ export class MoodleClient {
   }
 
   readonly calendarLinkDates = new Map<string, string>();
+  calendarMonthsIncomplete = false;
 
   /** Compatibility path for Moodle versions with unavailable calendar AJAX services.
    * Calendar links belong to the authenticated user's own calendar, not a public course search. */
@@ -283,6 +282,7 @@ export class MoodleClient {
     };
     const now=new Date(Date.now()+330*60000);
     let haveCurrentMonth = false;
+    this.calendarMonthsIncomplete = false;
     try {
       recordLinks(dashboard, { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 });
       haveCurrentMonth = links.size > 0;
@@ -296,16 +296,24 @@ export class MoodleClient {
       const fallbackMonth = { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
       let html:string;
       try {
-        // UniCC monthly calendar retrieval (MIT). Use the authenticated personal calendar.
-        const data=await this.ajax(session,'calendar','core_calendar_get_calendar_monthly_view',
-          {year:String(date.getUTCFullYear()),month:String(date.getUTCMonth()+1),courseid:1,day:1,view:'monthblock'},remaining());
-        if(typeof data?.html!=='string'||!data.html.trim()) fail('PARSER_ERROR','Monthly calendar HTML missing.');
-        html=data.html;
-        recordLinks(html, fallbackMonth);
+        try {
+          // UniCC monthly calendar retrieval (MIT). Use the authenticated personal calendar.
+          const data=await this.ajax(session,'calendar','core_calendar_get_calendar_monthly_view',
+            {year:String(date.getUTCFullYear()),month:String(date.getUTCMonth()+1),courseid:1,day:1,view:'monthblock'},remaining());
+          if(typeof data?.html!=='string'||!data.html.trim()) fail('PARSER_ERROR','Monthly calendar HTML missing.');
+          html=data.html;
+          recordLinks(html, fallbackMonth);
+        } catch(error) {
+          if(!(error instanceof MoodleError)||!['PARSER_ERROR','ENDPOINT_UNAVAILABLE'].includes(error.code))throw error;
+          html=await this.request(`/calendar/view.php?view=month&time=${Math.floor(month/1000)}`,session.cookies,undefined,undefined,remaining());
+          recordLinks(html, fallbackMonth);
+        }
       } catch(error) {
-        if(!(error instanceof MoodleError)||!['PARSER_ERROR','ENDPOINT_UNAVAILABLE'].includes(error.code))throw error;
-        html=await this.request(`/calendar/view.php?view=month&time=${Math.floor(month/1000)}`,session.cookies,undefined,undefined,remaining());
-        recordLinks(html, fallbackMonth);
+        // Keep only the month already read. Do not suppress authentication,
+        // access denial or rate-limit responses.
+        if (!links.size || !(error instanceof MoodleError) || !['NETWORK_TIMEOUT','UPSTREAM_5XX','ENDPOINT_UNAVAILABLE','PARSER_ERROR'].includes(error.code)) throw error;
+        this.calendarMonthsIncomplete = true;
+        break;
       }
     }
     return [...links];

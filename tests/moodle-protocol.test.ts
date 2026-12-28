@@ -153,6 +153,7 @@ describe('Moodle attended protocol with fictional data',()=>{
     const options={studentId:'SYNTHETIC',timetable:{semesterId:'CH202600001',registrations:[{courseCode:'TEST1001',classId:'CH01',faculty:'Iris Example'}]}};
     expect(await connector.sync(options)).toMatchObject({success:true,isPartial:false,normalizedEvents:[]});
     expect(connector.getStatusReport()).toMatchObject({courseAvailability:'empty',enrolledCourseCount:0,status:'live_synced'});
+    expect(connector.getStatusReport()).toMatchObject({calendarVerifiedAt:expect.any(String),calendarAssessmentCount:0,courseMapping:[]});
     enrolled.mockResolvedValue([{id:7,fullname:'OTHER2000',shortname:'OTHER2000'}]);
     calendar.mockResolvedValue([{...event,course:{id:7,shortname:'OTHER2000'}}]);
     expect(await connector.sync(options)).toMatchObject({success:true,isPartial:true,normalizedEvents:[{semesterVerification:'unverified'}]});
@@ -207,6 +208,21 @@ describe('Moodle attended protocol with fictional data',()=>{
     expect(await client.htmlCalendar(session,'assign')).toEqual(['https://lms.vit.ac.in/mod/assign/view.php?id=31']);
     expect(requests.slice(1).every(r=>r.options.path.includes('info=core_calendar_get_calendar_monthly_view'))).toBe(true);
     expect(JSON.parse(requests[1]!.body)[0].args.view).toBe('monthblock');
+  });
+  it('retains authenticated calendar links when a later month is temporarily unavailable',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
+    const html='<table class="calendartable"><tr><td class="day hasevent"><a href="/mod/assign/view.php?id=31">Assignment</a></td></tr></table>';
+    upstream([{body:protectedPage},{body:JSON.stringify([{error:false,data:{html}}])},{status:503},{status:503}]);
+    expect(await client.htmlCalendar(session,'assign')).toEqual(['https://lms.vit.ac.in/mod/assign/view.php?id=31']);
+    expect(client.calendarMonthsIncomplete).toBe(true);
+  });
+  it('does not suppress an access denial on a later calendar month',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
+    const html='<table class="calendartable"><tr><td class="day hasevent"><a href="/mod/assign/view.php?id=31">Assignment</a></td></tr></table>';
+    upstream([{body:protectedPage},{body:JSON.stringify([{error:false,data:{html}}])},{status:403}]);
+    await expect(client.htmlCalendar(session,'assign')).rejects.toMatchObject({code:'ACCESS_DENIED'});
   });
   it('follows personal calendar pagination and rejects a repeated page',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
@@ -316,6 +332,12 @@ describe('Moodle attended protocol with fictional data',()=>{
     expect((await new MoodleClient('lms.vit.ac.in').login('SYNTHETIC','password')).userId).toBe(42);
   });
 
+  it('reads explicit teacher contacts in newer Moodle markup and ignores manager or participant names',async()=>{
+    const client=new MoodleClient('lms.vit.ac.in');
+    const session={host:client.host,cookies:[],sesskey:'syntheticKey',userId:42};
+    upstream([{body:'<div data-region="course-contacts"><p>Instructor: Dr. Iris Example</p><p>Manager: Other Person</p></div><div class="participants">Student: Ignore Person</div>'}]);
+    expect(await client.courseTeachers(session,7)).toBe('Teacher: Iris Example');
+  });
   it('strips honorifics from courseTeachers, filters empty cookies, resets stale PARSER_ERROR, and refuses to invent a fallback deadline time',async()=>{
     const client=new MoodleClient('lms.vit.ac.in');
     const session={host:'lms.vit.ac.in',cookies:['MoodleSession=s'],sesskey:'syntheticKey',userId:42};

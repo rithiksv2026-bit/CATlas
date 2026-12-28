@@ -47,9 +47,15 @@ export const vtopConnector = new VtopConnector();
 const app = express();
 if (process.env.VERCEL === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  // vercel.json sets the same headers for pages that Vercel serves without this server.
+  // 'self' keeps the intro animation frame working.
+  res.set('Content-Security-Policy', "frame-ancestors 'self'");
+  res.set('X-Content-Type-Options', 'nosniff');
+  next();
+});
 app.use('/api', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  res.set('X-Content-Type-Options', 'nosniff');
   next();
 });
 app.use(express.json({limit:'128kb'}));
@@ -227,7 +233,7 @@ function personalSourceStatus(session: AppSession, data = repository, events = v
 }
 
 function moodleStatus(report: ReturnType<LmsConnector['getStatusReport']>, semesterId?: string) {
-  const checked=report.courseCheckSemester===semesterId ? report : {...report,courseAvailability:undefined,enrolledCourseCount:undefined,courseCheckSemester:undefined};
+  const checked=report.courseCheckSemester===semesterId ? report : {...report,courseMapping:undefined,courseAvailability:undefined,enrolledCourseCount:undefined,courseCheckSemester:undefined};
   if (!semesterId || !report.semesterId || report.semesterId === semesterId) return checked;
   return {...checked, status: checked.lastErrorMessage ? checked.status : report.isConfigured ? 'connected' : 'unconfigured', matchedCourses: undefined, itemsDetected: 0};
 }
@@ -662,14 +668,14 @@ app.get(['/api/sources/vtop/captcha','/api/v1/login/challenge'], handleAsync(asy
 
 // 5.2 Real VTOP Login & Ingest
 app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Request, res: Response) => {
-  const { sessionId, username, password, captchaStr, syncAll = false, deferSync = false } = req.body || {};
+  const { sessionId, username, password, captchaStr, syncAll = false, deferSync = false, autoCaptchaRetry = false } = req.body || {};
   if (![sessionId, username, password, captchaStr].every((v) => typeof v === 'string' && v.length > 0)) {
     return res.status(400).json({ success: false, error: 'MISSING_FIELDS' });
   }
   if ([sessionId, username, password, captchaStr].some((v) => v.length > 512)) {
     return res.status(400).json({ success: false, error: 'INPUT_TOO_LONG' });
   }
-  if (typeof syncAll !== 'boolean' || typeof deferSync !== 'boolean') return res.status(400).json({success:false,error:'INVALID_SOURCE'});
+  if (typeof syncAll !== 'boolean' || typeof deferSync !== 'boolean' || typeof autoCaptchaRetry !== 'boolean') return res.status(400).json({success:false,error:'INVALID_SOURCE'});
   if (parseCookie(req.headers.cookie).catalyst_login !== sessionId) {
     return res.status(403).json({success:false,error:'LOGIN_CHALLENGE_MISMATCH',message:'Start a fresh secure sign-in in this browser.'});
   }
@@ -682,7 +688,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   if (!authRes.success || !authRes.cookies || !authRes.authorizedID || !authRes.studentId || !authRes.csrf) {
     const error=authRes.error || 'AUTH_RESPONSE_UNRECOGNIZED';
     if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'vtop_sign_in_failed',stage:'verification',reason:error}));
-    const status=error==='VTOP_INTERACTIVE_CHALLENGE' ? 409 : error==='UPSTREAM_TIMEOUT' ? 504 :
+    const status=error==='VTOP_RATE_LIMITED' ? 429 : error==='VTOP_INTERACTIVE_CHALLENGE' ? 409 : error==='UPSTREAM_TIMEOUT' ? 504 :
       ['UPSTREAM_ERROR','UPSTREAM_REDIRECT_REJECTED','TLS_VERIFICATION_ERROR','PROTECTED_RESOURCE_REJECTED','AUTH_RESPONSE_UNRECOGNIZED'].includes(error) ? 502 : 401;
     return res.status(status).json({
       success: false,
@@ -1106,7 +1112,8 @@ app.get('/api/internal/daily-sync', handleAsync(async (req,res) => {
   if (!store) return res.status(503).end();
   await store.sweepExpired();
   const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  await queueExamPushSweep('',day);
+  // Reminders and the academic sync are independent: an outage of one must not cancel the other for the day.
+  await queueExamPushSweep('',day).catch(()=>console.error(JSON.stringify({event:'exam_push_sweep_failed',day})));
   if (!dailyAllowed()) return res.json({queued:0,enabled:false});
   if (process.env.VERCEL === '1') {
     await send(queueTopic,{daily:day},{idempotencyKey:'daily-' + day});

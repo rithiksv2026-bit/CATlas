@@ -11,7 +11,7 @@ import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
 import { PasswordInput } from '../components/PasswordInput.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
-import { formatIstTime } from '../format.js';
+import { formatIstTime, formatIstDateTime } from '../format.js';
 import '../components/ui.css';
 
 function retryHint(report?: import('../types.js').SourceStatusReport) {
@@ -37,10 +37,29 @@ function sourceLabel(report?: import('../types.js').SourceStatusReport) {
   if (report?.lastErrorCode === 'RATE_LIMITED') return 'Rate limited';
   if (report?.lastErrorCode === 'ACCESS_DENIED') return 'Access denied';
   if (report?.lastErrorCode === 'SEMESTER_UNVERIFIED') return 'Semester unverified';
+  if (report?.status === 'degraded' && report.isConfigured && report.lastErrorMessage?.startsWith('Connected; partial sync:')) return 'Connected · partial sync';
   if (report?.status === 'degraded') return 'Needs attention';
   if (report?.status === 'live_synced') return 'Verified';
   if (report?.status === 'connected') return 'Signed in';
   return 'Not connected';
+}
+
+function PortalVerification({report}: {report?: import('../types.js').SourceStatusReport}) {
+  if (!report) return null;
+  const labels = {matched:'Faculty and course verified',course_only:'Course identity matched · faculty not verified',no_registration:'No matching current registration',instructor_missing:'Instructor not published',instructor_mismatch_or_ambiguous:'Instructor or section not uniquely matched'};
+  return <>
+    {report.calendarVerifiedAt && report.calendarAssessmentCount !== undefined && <p className="workspace-note">Personal calendar checked: {report.calendarAssessmentCount === 0 ? 'no assessment records returned' : `${report.calendarAssessmentCount} assessment records returned`} on {formatIstDateTime(report.calendarVerifiedAt)}. Course verification is separate.</p>}
+    {!!report.courseMapping?.length && <details className="workspace-panel">
+      <summary className="workspace-disclosure">Course verification · {report.courseMapping.filter(course=>course.state==='matched'||course.state==='course_only').length}/{report.courseMapping.filter(course=>course.candidateCodes.length>0).length} current subjects matched · {report.courseMapping.length} enrolled</summary>
+      <ul className="space-y-3 mt-3">
+        {report.courseMapping.map((course,i)=><li key={i} className="text-xs border-b border-[var(--line)] pb-2">
+          <strong>{course.title}</strong>
+          <p>{labels[course.state]}{course.candidateCodes.length ? ` · ${course.candidateCodes.join(', ')}` : ''}</p>
+          {!!course.instructors.length && <p>Instructor: {course.instructors.join(' / ')}</p>}
+        </li>)}
+      </ul>
+    </details>}
+  </>;
 }
 
 export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}) {
@@ -125,6 +144,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
   const renderStatusBadge = (sourceKey: 'vtop' | 'lms' | 'vitol') => {
     if (sourceKey === 'vtop' && vtopSyncActive) return <span className="vx-badge vx-tone-info">{vtopSyncLabel}</span>;
     const status = sourceReports[sourceKey]?.status ?? (sourceKey === 'vtop' && canSyncVtop ? 'connected' : 'unconfigured');
+    if(sourceKey !== 'vtop' && status === 'degraded' && sourceReports[sourceKey]?.isConfigured && sourceReports[sourceKey]?.lastErrorMessage?.startsWith('Connected; partial sync:')) return <span className="vx-badge vx-tone-warn">PARTIAL SYNC</span>;
     const label = {
       live_synced:'LIVE SYNCED', connected:'READY TO SYNC', unconfigured:'NOT CONNECTED',
       auth_required:'SAFETY CHECK', degraded:'NEEDS ATTENTION',
@@ -308,6 +328,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         {renderPortalNote('LMS', sourceReports.lms)}
+        <PortalVerification report={sourceReports.lms}/>
         {retryHint(sourceReports.lms) && <p role="status" className="workspace-note">{retryHint(sourceReports.lms)}</p>}
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -363,6 +384,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         {renderPortalNote('VITOL', sourceReports.vitol)}
+        <PortalVerification report={sourceReports.vitol}/>
         {retryHint(sourceReports.vitol) && <p role="status" className="workspace-note">{retryHint(sourceReports.vitol)}</p>}
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
