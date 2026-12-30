@@ -23,16 +23,17 @@ export function HelpScreen({onStartTutorial}: {onStartTutorial?: () => void}) {
     <section className="workspace-panel help-topic" id="help-sync" aria-labelledby="help-sync-title">
       <div className="classroom-panel-heading"><RefreshCw size={20} aria-hidden="true"/><h2 id="help-sync-title">Sign in and sync</h2></div>
       <ol>
-        <li>Choose <strong>Sign in with VTOP</strong> and sign in with your VTOP username and password. Enter the characters in the CAPTCHA to finish signing in.</li>
+        <li>On a laptop, open <strong>Sources</strong> and add <strong>CATlas Connect</strong>. Sign in to VTOP, LMS and VITOL on their own pages as usual, and CATlas updates by itself. Then choose <strong>Show phone code</strong> to open the same schedule on your phone.</li>
+        <li>Without a laptop, connect LMS or VITOL in <strong>Sources</strong> with your portal password, or choose <strong>Sign in with VTOP</strong> and enter the CAPTCHA characters.</li>
         <li>Click <strong>Sync</strong> at the top. Pick <strong>VTOP</strong> for exams, <strong>LMS</strong> for assignments, <strong>VITOL</strong> for quizzes, or <strong>All</strong> for all three.</li>
         <li>Open CATlas online before you go offline. Your last saved schedule stays on this device. Reconnect and use <strong>Sync</strong> to get the latest from VIT. On a shared device, sign out while online to remove the saved copy.</li>
         <li>Keep using CATlas while it syncs. Once it finishes, the app confirms which portal synced. Open <strong>Sources</strong> to see the last successful sync time.</li>
       </ol>
       <details><summary>What if a sync fails?</summary>
-        <p>Check the portal’s message in <strong>Sources</strong>. When you see <strong>Enter CAPTCHA</strong>, sign in again inside CATlas. You can use a saved password from your browser and enter the CAPTCHA characters shown.</p>
+        <p>Check the portal’s message in <strong>Sources</strong>. When you see <strong>Sign in to VTOP</strong>, VTOP has ended your session. You can use a saved password from your browser and enter the CAPTCHA characters shown.</p>
       </details>
       <details><summary>What if the CAPTCHA won’t load?</summary>
-        <p>Choose <strong>Refresh CAPTCHA</strong> in the CATlas sign-in form. If VTOP asks for an extra security check, <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">open official VTOP</a> to access the university portal directly.</p>
+        <p>VTOP sometimes shows Google reCAPTCHA instead of a picture. That check only works on VTOP’s own page, so use <strong>CATlas Connect</strong> on a laptop, or try again later. LMS and VITOL can be connected without VTOP. You can also <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">open official VTOP</a>.</p>
       </details>
       <details><summary>How do I turn on calendar alerts?</summary>
         <p>Open <strong>Settings</strong> and enable <strong>Calendar alerts in Updates</strong>. Upcoming items and recent class reminder date changes will appear in the <strong>Updates</strong> inbox.</p>

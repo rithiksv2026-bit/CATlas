@@ -1,5 +1,5 @@
 import { Window } from 'happy-dom';
-import { isVtopLoginMarkup } from './vtopAuth.js';
+import { isVtopLoginMarkup } from '../portalHtml.js';
 import {
   DEFAULT_CALENDAR_GROUPS,
   mergeCalendarGroups,

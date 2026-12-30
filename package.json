@@ -8,21 +8,24 @@
     "dev": "concurrently -k -p \"[{name}]\" -n \"SERVER,CLIENT\" -c \"cyan,magenta\" \"tsx watch src/server.ts\" \"vite\"",
     "dev:server": "tsx watch src/server.ts",
     "dev:ui": "vite",
-    "build": "vite build && tsc",
+    "build": "npm run build:extension && vite build && tsc",
     "build:ui": "vite build",
     "build:server": "tsc",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.vercel.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.vercel.json && tsc -p extension/tsconfig.json",
     "test": "vitest run",
     "start": "tsx src/server.ts",
     "db:import": "tsx scripts/import-repository.ts",
     "start:prod": "node dist/server.js",
     "test:connectors": "npm run build:server && node scripts/connector-regression.mjs && node scripts/api-regression.mjs",
     "api:build": "tsc",
-    "api:start": "node --env-file-if-exists=.env dist/server.js"
+    "api:start": "node --env-file-if-exists=.env dist/server.js",
+    "build:extension": "node scripts/build-extension.mjs",
+    "test:extension": "npm run build && python3 tests/e2e/extension_e2e.py"
   },
   "dependencies": {
+    "@fontsource-variable/overpass": "^6.0.2",
+    "@fontsource-variable/overpass-mono": "^6.0.2",
     "@vercel/queue": "^0.11.0",
-    "canvas": "^3.2.5",
     "express": "^4.21.2",
     "happy-dom": "^21.0.4",
     "lucide-react": "^1.77.0",
@@ -35,7 +38,7 @@
   "overrides": {
     "@vercel/queue": {
       "@vercel/oidc": "4.0.9",
-      "minimatch": "11.0.9"
+      "minimatch": "^11.0.25"
     }
   },
   "devDependencies": {
@@ -43,6 +46,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
+    "@types/chrome": "^0.3.10",
     "@types/express": "^5.0.0",
     "@types/node": "^22.13.4",
     "@types/pg": "^8.23.1",
@@ -52,6 +56,7 @@
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^5.1.4",
     "concurrently": "^10.0.7",
+    "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",

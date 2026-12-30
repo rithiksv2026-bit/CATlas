@@ -27,6 +27,9 @@ import type {ConnectorErrorCode} from './connectors/types.js';
 import {failedSource, sourceResult, summarizeSources} from './connectors/syncResult.js';
 import type {AcademicSource, SourceSyncResults} from './connectors/syncResult.js';
 import {readPageRoute} from './pageRoute.js';
+import {MemoryCompanionStore} from './companion/store.js';
+import {COOKIELESS_PATHS, ingestBody, registerCompanionRoutes} from './companion/routes.js';
+import type {CompanionSourceState} from './companion/types.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -43,21 +46,32 @@ const localClassrooms = new ClassroomStorage(undefined,
     ? undefined : path.join(rootDir, 'data', 'classrooms.json'));
 
 export const vtopConnector = new VtopConnector();
+/** Used without a database. Pairing codes, linked browsers and attempt counters live in memory. */
+export const localCompanion = new MemoryCompanionStore();
+const companionStore = () => sharedStorage()?.companion ?? localCompanion;
+
+/** Everything CATlas loads is its own file. Inline styles are allowed because React sets style attributes. */
+export const securityHeaders = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'self'; frame-ancestors 'self'; form-action 'self'; base-uri 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+};
 
 const app = express();
 if (process.env.VERCEL === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use((_req, res, next) => {
   // vercel.json sets the same headers for pages that Vercel serves without this server.
-  // 'self' keeps the intro animation frame working.
-  res.set('Content-Security-Policy', "frame-ancestors 'self'");
-  res.set('X-Content-Type-Options', 'nosniff');
+  res.set(securityHeaders);
   next();
 });
 app.use('/api', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+app.use('/api/v1/companion/ingest', ingestBody);
 app.use(express.json({limit:'128kb'}));
 app.use((err: unknown, req: Request, res: Response, next: express.NextFunction) => {
   if (err instanceof SyntaxError && 'status' in err && (err as { status: number }).status === 400) {
@@ -76,6 +90,10 @@ export interface AppUser {
   studentId: string;
   name: string;
   vtopConnected: boolean;
+  /** Started without VTOP. Its random ID proves nothing about who the student is. */
+  workspace?: boolean;
+  /** The university account that was signed in to a private workspace, if any. */
+  portalId?: string;
 }
 
 export interface AppSession {
@@ -225,11 +243,35 @@ function personalSourceStatus(session: AppSession, data = repository, events = v
   const c = getConnectors(session);
   const vtop = c.vtop.getStatusReport();
   const inView = events.filter(e=>e.origin==='vtop');
+  const companion = data.companionState(session.user.studentId);
   return {
-    vtop: {...vtop, visibleExamCount:inView.length, visibleSeatingCount:inView.filter(e=>e.seatNo).length},
-    lms: moodleStatus(c.lms.getStatusReport(), vtop.semesterId),
-    vitol: moodleStatus(c.vitol.getStatusReport(), vtop.semesterId),
+    vtop: companionStatus({...vtop, visibleExamCount:inView.length, visibleSeatingCount:inView.filter(e=>e.seatNo).length}, companion.vtop),
+    lms: companionStatus(moodleStatus(c.lms.getStatusReport(), vtop.semesterId), companion.lms),
+    vitol: companionStatus(moodleStatus(c.vitol.getStatusReport(), vtop.semesterId), companion.vitol),
   };
+}
+
+/** Whichever connection verified the portal last describes it. An older one never hides a newer result. */
+function companionStatus<T extends ReturnType<VtopConnector['getStatusReport']>>(report: T, state?: CompanionSourceState): T {
+  if (!state || (report.lastSuccessfulSyncAt && report.lastSuccessfulSyncAt > state.syncedAt)) return report;
+  return {...report, host:state.host, connectionMethod:'companion', status:state.partial ? 'degraded' : 'live_synced', isConfigured:true,
+    lastAttemptAt:state.syncedAt, lastSuccessfulSyncAt:state.syncedAt, lastErrorCode:undefined, retryAfterAt:undefined,
+    lastErrorMessage:state.partial ? state.note ?? 'Connected; partial sync: some records could not be read.' : undefined,
+    itemsDetected:state.itemsDetected, semesterId:state.semesterId ?? report.semesterId,
+    ...(state.semesters ? {semesters:state.semesters} : {}),
+    ...(state.registrations ? {registeredClassCount:state.registrations.length, registrationVerified:state.registrations.length>0} : {})};
+}
+
+function academicCalendar(session: AppSession, data: AcademicEventRepository) {
+  const vtop = getConnectors(session).vtop;
+  const read = data.companionState(session.user.studentId).vtop;
+  const checked = vtop.getStatusReport().lastSuccessfulSyncAt;
+  if (read?.calendar && !(checked && checked > read.syncedAt && vtop.getAcademicCalendar().length)) {
+    return {academicCalendar:read.calendar.byGroup[read.calendar.groupId] ?? [], academicCalendarGroups:read.calendar.groups,
+      academicCalendarGroupId:read.calendar.groupId, academicCalendarByGroup:read.calendar.byGroup};
+  }
+  return {academicCalendar:vtop.getAcademicCalendar(), academicCalendarGroups:vtop.getAcademicCalendarGroups(),
+    academicCalendarGroupId:vtop.getAcademicCalendarGroupId(), academicCalendarByGroup:vtop.getAcademicCalendarByGroup()};
 }
 
 function moodleStatus(report: ReturnType<LmsConnector['getStatusReport']>, semesterId?: string) {
@@ -241,6 +283,7 @@ function moodleStatus(report: ReturnType<LmsConnector['getStatusReport']>, semes
 function visibleEvents(session: AppSession, data = repository) {
   const connectors = getConnectors(session);
   const semester = connectors.vtop.getStatusReport().semesterId;
+  const companion = data.companionState(session.user.studentId);
   return data.getAllEvents(session.user.studentId).filter(event => {
     if (!isVisibleOfficialExam(event)) return false;
     // Preserve last verified records during outages. Explicitly linked older semesters stay filtered.
@@ -249,6 +292,11 @@ function visibleEvents(session: AppSession, data = repository) {
       const source=connectors[event.origin];
       const report=source.getStatusReport();
       if (source.isAssessmentBlocked(event.sourceEventId)) return false;
+      if (event.via==='companion') {
+        // Read from this student's own signed-in calendar. Only a known older semester is hidden.
+        const current=companion.vtop?.semesterId ?? semester;
+        return !event.semesterId || !current || event.semesterId===current;
+      }
       // A personal portal record may be genuine even if the VTOP mapping is unknown.
       // Never promote arbitrary old saved rows or a known previous-semester account.
       if (event.semesterVerification === 'unverified' && !event.semesterId) {
@@ -293,6 +341,8 @@ function personalHealth(session: AppSession, data = repository, reports = person
 // Same-origin defense in depth for cookie-authenticated modifying endpoints.
 app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
   res.setHeader('Cache-Control', 'no-store');
+  // The extension sends its own device token and no cookie, so there is no ambient authority to forge.
+  if (COOKIELESS_PATHS.has(req.path)) return next();
   if (req.get('sec-fetch-site') === 'cross-site') return res.status(403).json({success:false,error:'CROSS_ORIGIN_DENIED'});
   if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) return next();
   const origin = req.get('origin');
@@ -480,10 +530,7 @@ app.get(['/api/workspace','/api/v1/workspace'], handleAsync(async (req: Request,
     user:{...session.user,vtopConnected:statusReports.vtop.isConfigured},
     expiresAt,
     events,
-    academicCalendar:session.connectors?.vtop.getAcademicCalendar() ?? [],
-    academicCalendarGroups:session.connectors?.vtop.getAcademicCalendarGroups() ?? [],
-    academicCalendarGroupId:session.connectors?.vtop.getAcademicCalendarGroupId() ?? 'ALL',
-    academicCalendarByGroup:session.connectors?.vtop.getAcademicCalendarByGroup() ?? {},
+    ...academicCalendar(session,data),
     statusReports, health:personalHealth(session,data,statusReports),
     changes:data.getAllFieldChanges().filter(change=>visibleIds.has(change.eventId)),
     notifications:await visibleNotifications(session,data,visibleIds),
@@ -680,6 +727,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
     return res.status(403).json({success:false,error:'LOGIN_CHALLENGE_MISMATCH',message:'Start a fresh secure sign-in in this browser.'});
   }
 
+  if (!await portalAttemptAllowed('vtop', username)) return res.set('Retry-After','600').status(429).json(portalAttemptLimited);
   const store = sharedStorage();
   delete req.body.password;
   const priorSession = await loadSession(req);
@@ -702,17 +750,20 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   if (priorSession && !previous) {
     return res.status(409).json({success:false,error:'SESSION_CHANGED',message:'Your CATlas session changed. Start sign-in again.'});
   }
-  const sameAccount = previous?.user.studentId === authRes.studentId;
+  // Signing in from a private workspace connects VTOP to that workspace, so nothing already synced is left behind.
+  const workspace = previous?.user.workspace && (!previous.user.portalId || previous.user.portalId === authRes.studentId) ? previous.user : undefined;
+  const sameAccount = !!workspace || previous?.user.studentId === authRes.studentId;
   const priorSnapshot = sameAccount && previous ? saveSession(previous) : undefined;
   if (previous && !store) {
     Object.values(getConnectors(previous)).forEach((c) => c.clearSession());
     appSessions.delete(previous.token);
   }
-  const studentId = authRes.studentId;
+  const studentId = workspace?.studentId ?? authRes.studentId;
   const token = crypto.randomBytes(32).toString('hex');
   const user: AppUser = {
-    id: `user_${studentId.toLowerCase()}`,
+    id: workspace?.id ?? `user_${studentId.toLowerCase()}`,
     studentId,
+    ...(workspace ? {workspace:true, portalId:authRes.studentId} : {}),
     name: authRes.studentName || 'VTOP Student',
     vtopConnected: true,
   };
@@ -811,6 +862,51 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   });
 }));
 
+// Limits are counted per university account, not per address: a whole campus can share one address.
+const portalAttemptAllowed = (portal:string, username:string) =>
+  companionStore().allow('portal-'+portal, username.trim().toUpperCase(), 10, 10*60_000);
+const portalAttemptLimited = {success:false,error:'RATE_LIMITED',message:'Too many sign-in attempts for this account. Wait ten minutes and try again.'};
+
+async function startSession(req: Request, res: Response, user: AppUser) {
+  const store = sharedStorage();
+  const token = crypto.randomBytes(32).toString('hex');
+  const session: AppSession = {token, user, createdAt:Date.now(), expiresAt:Date.now()+SESSION_TTL_MS};
+  const oldToken = parseCookie(req.headers.cookie).catalyst_session;
+  if (store) {
+    const installed = await store.createSession(sessionKey(token), user.studentId, saveSession(session), session.expiresAt!, oldToken ? sessionKey(oldToken) : undefined);
+    if (!installed) return false;
+  } else {
+    if (oldToken) appSessions.delete(oldToken);
+    appSessions.set(token, session);
+  }
+  const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1' ? '; Secure' : '';
+  res.append('Set-Cookie', `catalyst_session=${token}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${SESSION_TTL_MS / 1000}`);
+  return true;
+}
+
+registerCompanionRoutes(app, {
+  store: companionStore, handleAsync, requireSession, loadSession, startSession,
+  readState: async owner => (await (sharedStorage()?.getRepository(owner) ?? repository)).companionState(owner),
+  mutate: async (owner, edit) => {
+    const store = sharedStorage();
+    return store ? store.mutateRepository(owner, edit) : edit(repository);
+  },
+  importEvents: (data, source, events, partial) => {
+    const owner = events[0]?.ownerUserId;
+    const outcome = new ChangeDetector(data, new NotificationGenerator(data)).processBatch(source, events, partial, false);
+    if (owner) {
+      const uploaded = new Set(events.map(event => event.sourceEventId));
+      data.addAcademicPushVisibility(owner, data.getAllEvents(owner).filter(event => uploaded.has(event.sourceEventId)));
+      data.setPortalReconnect(owner, source, false);
+    }
+    return {added:outcome.itemsAdded, updated:outcome.itemsUpdated};
+  },
+  afterImport: async owner => {
+    const store = sharedStorage();
+    if (store) await scheduleExamPush(store, owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));
+  },
+});
+
 const queueTopic = 'catalyst-sync';
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const dailyAllowed = () => process.env.CATALYST_ALLOW_DAILY_SYNC === 'true';
@@ -862,6 +958,11 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
   let successes = 0;
   for (const key of requestedSources(source)) {
     if (!await stillAuthorized()) return;
+    // A private workspace may use only some portals. A portal that was never connected is not a failed one.
+    if (source==='all' && session.user.workspace && !connectors[key].getSession() && !connectors.vtop.getSession()) {
+      results[key] = {state:'not_connected'};
+      continue;
+    }
     let dependency: 'vtop' | undefined;
     try {
       const timeout = () => {
@@ -928,7 +1029,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       const known = error instanceof MoodleError || error instanceof PortalCredentialError;
       const code = (known ? error.code : 'PARSER_ERROR') as ConnectorErrorCode;
       const message = known ? error.message : 'University connection could not be verified.';
-      if (key !== 'vtop') connectors[key].recordFailure(code,dependency ? 'We do this for your safety — just enter the CAPTCHA to refresh.' : message, known ? error.retryAfterAt : undefined);
+      if (key !== 'vtop') connectors[key].recordFailure(code,dependency ? 'Your VTOP sign-in ended, so this portal could not be reached through it. Sign in to VTOP again or connect this portal directly.' : message, known ? error.retryAfterAt : undefined);
       results[key] = failedSource(code,new Date().toISOString(),dependency);
       failures[key] = code;
     }
@@ -1028,6 +1129,10 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   if (semesterId !== undefined && (!['vtop','all'].includes(source) || typeof semesterId !== 'string' || !/^CH\d{8,}$/.test(semesterId))) {
     return res.status(400).json({success:false,error:'INVALID_SEMESTER'});
   }
+  if (source==='all' && session.user.workspace && !academicSources.some(key=>getConnectors(session)[key].getSession())) {
+    return res.status(409).json({success:false,error:'NO_DIRECT_CONNECTION',
+      message:'Refresh from CATlas Connect on your laptop, or connect LMS or VITOL here with your password.'});
+  }
   const store = sharedStorage();
   if (store) {
     const job = await store.reserveJob(session.user.studentId,sessionKey(session.token),source,semesterId);
@@ -1111,6 +1216,7 @@ app.get('/api/internal/daily-sync', handleAsync(async (req,res) => {
   const store = sharedStorage();
   if (!store) return res.status(503).end();
   await store.sweepExpired();
+  await store.companion.sweep().catch(()=>console.error(JSON.stringify({event:'companion_sweep_failed',day:new Date().toISOString().slice(0,10)})));
   const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   // Reminders and the academic sync are independent: an outage of one must not cancel the other for the day.
   await queueExamPushSweep('',day).catch(()=>console.error(JSON.stringify({event:'exam_push_sweep_failed',day})));
@@ -1337,20 +1443,28 @@ app.post('/api/sources/vitol/connect-published',handleAsync(async(req,res)=>{
   }
 }));
 
+/** A verified student can only connect their own account. A private workspace states which account it uses. */
+function portalUsername(session: AppSession, value: unknown): string | undefined {
+  if (!session.user.workspace) return session.user.studentId;
+  const username = typeof value === 'string' && value.trim() ? value.trim() : session.user.portalId;
+  return username && /^[A-Za-z0-9._@-]{3,80}$/.test(username) ? username : undefined;
+}
+
 // Optional direct LMS login when the student changed their Moodle password from VTOP's default.
 // The university account is constrained to the authenticated CATlas student.
 app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
   const session=await requireSession(req,res);if(!session)return;
-  const password=req.body?.password;
-  if(typeof password!=='string'||!password.length||password.length>512)
-    return res.status(400).json({success:false,message:'Enter your LMS password.'});
+  const password=req.body?.password, username=portalUsername(session,req.body?.username);
+  if(!username || typeof password!=='string'||!password.length||password.length>512)
+    return res.status(400).json({success:false,message:'Enter your LMS username and password.'});
+  if(!await portalAttemptAllowed('lms',username))return res.set('Retry-After','600').status(429).json(portalAttemptLimited);
   delete req.body.password;
   const store=sharedStorage();
   if(store && await store.activeJob(session.user.studentId))
     return res.status(409).json({success:false,message:'An academic sync is running. Try again when it finishes.'});
   const connectors=getConnectors(session);
   try {
-    await connectors.lms.authenticatePublished({username:session.user.studentId,password,host:'lms.vit.ac.in'});
+    await connectors.lms.authenticatePublished({username,password,host:'lms.vit.ac.in'});
   } catch(error) {
     return handlePortalConnectError(res,session,store,error,'LMS could not confirm your login. Try again.');
   }
@@ -1402,16 +1516,17 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
 // The university account is constrained to the authenticated CATlas student.
 app.post('/api/sources/vitol/connect',handleAsync(async (req,res)=>{
   const session=await requireSession(req,res);if(!session)return;
-  const password=req.body?.password,site=req.body?.site;
-  if(typeof password!=='string'||!password.length||password.length>512||!['vitolcc','vitolcc1','vitolcc2'].includes(site))
-    return res.status(400).json({success:false,message:'Enter your VITOL password and select its official portal.'});
+  const password=req.body?.password,site=req.body?.site,username=portalUsername(session,req.body?.username);
+  if(!username || typeof password!=='string'||!password.length||password.length>512||!['vitolcc','vitolcc1','vitolcc2'].includes(site))
+    return res.status(400).json({success:false,message:'Enter your VITOL username and password, and select its official portal.'});
+  if(!await portalAttemptAllowed('vitol',username))return res.set('Retry-After','600').status(429).json(portalAttemptLimited);
   delete req.body.password;
   const store=sharedStorage();
   if(store && await store.activeJob(session.user.studentId))
     return res.status(409).json({success:false,message:'An academic sync is running. Try again when it finishes.'});
   const connectors=getConnectors(session);
   try {
-    await connectors.vitol.authenticate(session.user.studentId,password,site);
+    await connectors.vitol.authenticate(username,password,site);
     session.vitolSessionSemester=connectors.vtop.getVerifiedTimetable()?.semesterId;
     if(store && (await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session))))
       return res.status(409).json({success:false,message:'Your workspace changed. Open Sources and try again.'});
@@ -1434,8 +1549,10 @@ app.post('/api/sources/disconnect',handleAsync(async (req,res)=>{
   if (store && (await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))) {
     return res.status(409).json({success:false,error:'SESSION_CHANGED'});
   }
+  if(!store)repository.setCompanionState(session.user.studentId,source as 'vtop'|'lms'|'vitol',undefined);
   if(store)await store.mutateRepository(session.user.studentId,data=>{
     data.setPortalReconnect(session.user.studentId,source as 'vtop'|'lms'|'vitol',false);
+    data.setCompanionState(session.user.studentId,source as 'vtop'|'lms'|'vitol',undefined);
     data.setAcademicPushVisibility(session.user.studentId,visibleEvents(session,data).filter(event=>event.origin!==source));
   });
   return res.json({success:true});

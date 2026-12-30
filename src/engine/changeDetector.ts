@@ -117,12 +117,16 @@ export class ChangeDetector {
       ? computeMaterialHash({ ...existing, status: 'scheduled' })
       : existing.materialHash;
 
+    // Evidence from the student's own signed-in page is not lost when the server later reads the same record.
+    if (existing.via && !incoming.via) incoming = {...incoming, via: existing.via};
+
     // Case 3: Identity matches, compare Material Hash
     if (comparableExistingHash === incoming.materialHash) {
       // No material change. Update last verified timestamp only.
       existing.lastVerifiedAt = incoming.lastVerifiedAt;
       existing.examSession = incoming.examSession;
       existing.title = incoming.title;
+      existing.via = incoming.via;
       if (incoming.origin === 'vtop') {
         existing.faculty = incoming.faculty ?? existing.faculty;
         existing.slot = incoming.slot ?? existing.slot;

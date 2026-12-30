@@ -3,7 +3,7 @@ import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
 import {beforeAll,afterAll,beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import type {Server} from 'node:http';
-import {app,appSessions,repository} from '../src/server.js';
+import {app, securityHeaders,appSessions,repository} from '../src/server.js';
 import * as vtopAuth from '../src/connectors/vtop/vtopAuth.js';
 import {VtopConnector} from '../src/connectors/vtop/vtopConnector.js';
 import {EventNormalizer} from '../src/adapters/normalizer.js';
@@ -28,12 +28,13 @@ const request=(path:string,token?:string,options:RequestInit={})=>fetch(base+pat
 
 describe('Real local HTTP security boundaries (fictional users only)',()=>{
   it('stops other sites from framing CATlas pages in both deployments',async()=>{
-    const policy="frame-ancestors 'self'";
     const page=await request('/dashboard');
-    expect(page.headers.get('content-security-policy')).toBe(policy);
+    for(const [name,value] of Object.entries(securityHeaders))expect(page.headers.get(name)).toBe(value);
+    expect(securityHeaders['Content-Security-Policy']).toContain("frame-ancestors 'self'");
+    expect(securityHeaders['Content-Security-Policy']).not.toMatch(/script-src[^;]*unsafe|https?:|\*/);
     expect(page.headers.get('x-content-type-options')).toBe('nosniff');
     const {routes}=JSON.parse(readFileSync('vercel.json','utf8'));
-    expect(routes[0]).toMatchObject({src:'/(.*)',continue:true,headers:{'Content-Security-Policy':policy,'X-Content-Type-Options':'nosniff'}});
+    expect(routes[0]).toMatchObject({src:'/(.*)',continue:true,headers:securityHeaders});
   });
   it('persists opt-in planner alerts and bulk reads for only the authenticated student',async()=>{
     loginSession('alert-a','ALERT_A');

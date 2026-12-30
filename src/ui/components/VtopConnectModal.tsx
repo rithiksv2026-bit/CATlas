@@ -37,9 +37,11 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
 
   const captchaRequest = useRef(0);
   const loginInProgress = useRef(false);
-  const studentIdRef = useRef(currentUser?.studentId);
-  studentIdRef.current = currentUser?.studentId;
-  const [username, setUsername] = useState(currentUser?.studentId || '');
+  // A private workspace has a random ID, not a VTOP username.
+  const knownUsername = currentUser?.workspace ? currentUser.portalId : currentUser?.studentId;
+  const studentIdRef = useRef(knownUsername);
+  studentIdRef.current = knownUsername;
+  const [username, setUsername] = useState(knownUsername || ''); 
   const [isChoosingPassword, setIsChoosingPassword] = useState(false);
   const [passwordManagerMessage, setPasswordManagerMessage] = useState('');
   const signInForm = useRef<HTMLFormElement>(null);
@@ -224,7 +226,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       closeDisabled={isSyncing}
-      title={isReconnect ? 'Safety check — Enter CAPTCHA' : 'Sign in to CATlas'}
+      title={isReconnect ? 'Sign in to VTOP again' : 'Sign in with VTOP'}
       maxWidth="md"
       className="workspace-sign-in"
     >
@@ -285,9 +287,9 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 <div className="flex items-start gap-2.5 min-w-0">
                   <span className="workspace-icon is-vtop"><ShieldCheck size={18} aria-hidden="true"/></span>
                   <div className="min-w-0">
-                    <p className="font-semibold text-sm">{isReconnect ? 'Quick safety check' : 'VTOP sign-in'}</p>
+                    <p className="font-semibold text-sm">VTOP sign-in</p>
                     <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-snug">{isReconnect
-                      ? 'We do this for your safety — just enter the CAPTCHA to continue.'
+                      ? 'VTOP ends sessions after a while. Enter your password and the CAPTCHA to get new updates.'
                       : 'Sign in with your VTOP username and password. CATlas connects your published LMS and VITOL accounts when available.'}</p>
                   </div>
                 </div>
@@ -322,7 +324,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
                 Cancel
               </Button>
               <Button type="submit" variant="primary" isLoading={isSyncing} disabled={!sessionId || isPreparingSignIn || isSyncing || isChoosingPassword}>
-                {isReconnect ? 'Verify CAPTCHA' : 'Sign in'}
+                Sign in
               </Button>
             </div>
           </form>

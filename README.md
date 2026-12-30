@@ -1,6 +1,32 @@
 # CATlas
 
-Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs independent React PWA + Express/Vercel API that connects directly to VTOP, LMS, and VITOL using user-authorized sessions—without forwarding credentials or cookies to third-party servers.
+Exam, assignment and quiz tracker for VIT Chennai. A React PWA, an Express/Vercel API and a small browser extension, **CATlas Connect**.
+
+## How portals connect
+
+| Route | Works for | What reaches the CATlas server |
+| --- | --- | --- |
+| **CATlas Connect** (Chrome, Edge, Brave) | VTOP, LMS, VITOL | Dates, venues, seats, course and faculty names. No password, cookie, session key or page HTML |
+| **Direct LMS / VITOL** in Sources | LMS, VITOL, without VTOP | Password in transit only; the portal session is stored encrypted |
+| **Direct VTOP** | VTOP, when it offers a picture CAPTCHA | Password in transit only; the portal session is stored encrypted |
+
+VTOP serves either a picture CAPTCHA or Google reCAPTCHA. reCAPTCHA can only be completed on VTOP's own page, so CATlas never tries to answer or avoid it. With the extension, the student signs in there and the extension reads the pages that the student can already see.
+
+### CATlas Connect
+
+- Source in `extension/`. It is built from the same parsers as the server; only the network layer differs (`extension/src/shims/`).
+- `npm run build:extension` writes `extension/dist` (load it unpacked) and `pwa/catlas-connect.zip` (the download in Sources). `CATLAS_API` and `CATLAS_ORIGINS` point a build at another deployment.
+- It reads a portal when the student visits it signed in and the last read is over 30 minutes old, on **Sync now**, and about every 45 minutes while the browser is running (LMS and VITOL without a tab, VTOP through an open signed-in tab). It cannot read while the browser is not running or the portal is signed out. The academic calendar is read once a day.
+- Linking uses a one-time code (50 random bits, ten minutes). The browser then holds a revocable device token. The server stores only hashes of both.
+- `npm run test:extension` drives real Chromium against fictional portals (needs Python Playwright, Chromium and openssl).
+
+### Phone bookmark
+
+For students without a laptop. A bookmarklet loads `catlas-reader.js` (`extension/src/reader.ts`) into the portal page that the student is signed in to, reads it once and uploads the same fields as the extension. Its key can only upload to that workspace and read back its timetable, and can be removed in Sources. It stops working if a portal adds a content security policy that blocks outside scripts.
+
+### Private workspaces
+
+A student can start without VTOP. That workspace has a random ID and proves nothing about identity; whoever holds its cookie, code or device token can open it. Uploads can never name an owner. Workspaces that nothing can open any more are deleted by the daily job.
 
 ## Features
 
@@ -34,6 +60,7 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 │   │   │   └── *.ts        # Aggregated domain & connector TypeScript contracts
 │   │   └── server.ts       # Backend Express entrypoint & route manifest re-export
 │   └── tsconfig.json       # Backend TypeScript configuration
+├── extension/              # CATlas Connect browser extension
 ├── infra/
 │   └── cloudflare-pages/   # Cloudflare Pages reverse proxy worker (_worker.js)
 ├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/, catlas-intro.html)
@@ -45,6 +72,7 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 │   └── offline-worker.js           # Service worker template compiled by Vite
 ├── src/
 │   ├── adapters/           # Upstream-to-canonical event normalizers
+│   ├── companion/          # Pairing, device tokens and strict intake for the extension
 │   ├── connectors/         # Direct VTOP, LMS, VITOL and shared Moodle connectors
 │   ├── domain/             # Shared domain types, classroom RBAC, and exam visibility rules
 │   ├── engine/             # Change detector, notification generator and exam reminder worker
@@ -57,7 +85,7 @@ Academic exam, assignment, and quiz tracker for VIT Chennai. CATlas runs indepen
 
 ## Data accuracy and operational limits
 
-- The app session and university portal sessions have separate lifetimes. An expired upstream session may require attended CAPTCHA or reconnection. During an explicitly requested sign-in, a single automatic CAPTCHA retry uses a fresh challenge; denied credentials, rate limits and extra security checks still require user action.
+- The app session and university portal sessions have separate lifetimes. An expired upstream session may require attended CAPTCHA or reconnection. During an explicitly requested sign-in, CATlas never answers or resubmits a CAPTCHA by itself.
 - Source synchronization is on demand or opt-in background synchronization when enabled and supported by the deployment. It is not real-time publication monitoring. Assessments absent from the personal Moodle calendar can be missed.
 - Temporary outages retain previously verified data. Explicit activity permission denials and shared-faculty conflicts suppress affected activities. An assessment missing from a time-bounded calendar is not proof of cancellation.
 - Exact deadlines are taken from published timestamps. If fallback calendar HTML supplies only a date and the assessment page has no exact time, a successfully read assessment retains its published calendar day without an invented time. The sync is marked incomplete.
@@ -84,7 +112,9 @@ npm run dev
 | `npm run typecheck` | Run TypeScript checks for `tsconfig.json` and `tsconfig.vercel.json` |
 | `npm test` | Run Vitest unit and UI tests |
 | `npm run test:connectors` | Build server and run `connector-regression.mjs` + `api-regression.mjs` |
-| `npm run build` | Build frontend (`public/dist/`) and compile server (`dist/`) |
+| `npm run build:extension` | Build the CATlas Connect extension and its download |
+| `npm run test:extension` | End-to-end extension test in Chromium against fictional portals |
+| `npm run build` | Build the extension, frontend (`public/dist/`) and compile server (`dist/`) |
 | `npm run api:build` / `npm run api:start` | Compile and start API server standalone (loads `.env` if present) |
 | `npm run db:import` | Inspect or migrate local repository JSON into PostgreSQL |
 

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>CATlas Connect</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <header><img src="icons/48.png" width="28" height="28" alt=""><h1>CATlas Connect</h1></header>
+  <main id="linked" hidden>
+    <ul id="portals"></ul>
+    <button id="sync" class="primary" type="button">Sync now</button>
+    <p id="hint" role="status"></p>
+    <footer><a id="open" href="#">Open CATlas</a><button id="unlink" type="button">Unlink browser</button></footer>
+  </main>
+  <main id="unlinked" hidden>
+    <p>Link this browser to CATlas to bring in your exams, assignments and quizzes.</p>
+    <button id="start" class="primary" type="button">Link in CATlas</button>
+    <details><summary>I have a code</summary>
+      <form id="pair"><label for="code">Code from CATlas</label>
+        <div><input id="code" name="code" autocomplete="off" spellcheck="false" maxlength="14" placeholder="XXXXX-XXXXX"><button type="submit">Link</button></div>
+      </form></details>
+    <p id="pair-error" role="alert"></p>
+    <p class="note">You sign in on VIT's own pages. This extension never sees your password and sends only dates, venues and course details.</p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

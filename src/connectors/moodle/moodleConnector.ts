@@ -5,6 +5,10 @@ import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession,CalendarCoverage} fr
 import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
 import {courseCandidates,matchCourses,sameFacultyLabel,matchCourseSubjects,stripStaffIdentifier} from './matchCourses.js';
 import {officialActivityUrl} from './assessmentHtml.js';
+import {eachLimit,lookahead} from '../concurrency.js';
+
+/** Parallel page reads per student and portal. Kept low so that one sync stays gentle on the university. */
+const PORTAL_CONCURRENCY=4;
 
 export function parsePersonalCalendar(events:unknown[],source:'lms'|'vitol',host?:string) {
   const items:Array<RawAssignmentItem & RawQuizItem>=[];
@@ -224,8 +228,8 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
       const registrations = timetable?.registrations ?? [];
       const relevant = (enrolled ?? []).filter(course=>courseCandidates(course,registrations).length);
-      for (const course of relevant) {
-        if(Date.now()>=budget){markPartial('the sync time limit was reached');break;}
+      await eachLimit(relevant,PORTAL_CONCURRENCY,async course => {
+        if(Date.now()>=budget){markPartial('the sync time limit was reached');return;}
         try {
           course.teachers = await client.courseTeachers(session,course.id,timeout());
         } catch (error) {
@@ -233,7 +237,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           markPartial('course instructor details could not be verified');
         }
         if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
-      }
+      });
       const matched=matchCourses(relevant,registrations,true);
       const subjectMatches=matchCourseSubjects(enrolled??[],registrations,timetable?.semesterLabel,this.id==='vitol');
       if(enrolled) this.courseMapping=enrolled.slice(0,50).map(course=>{
@@ -265,13 +269,18 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         : items;
       const enriched:Array<RawAssignmentItem & RawQuizItem>=[];
       const moduleMatches = new Map<string, NonNullable<typeof timetable>['registrations'][number]>();
-      for(const candidate of candidates.slice(0,60)) {
+      const activityPages=candidates.slice(0,60);
+      const readActivity=lookahead(activityPages,PORTAL_CONCURRENCY,candidate=>{
+        const url=candidate.submissionUrl && officialActivityUrl(candidate.submissionUrl,this.host,activity);
+        return url && Date.now()<budget ? client.activity(session,url,activity,timeout()) : undefined;
+      });
+      for(const [position,candidate] of activityPages.entries()) {
         if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
         if(Date.now()>=budget){markPartial('the sync time limit was reached');if(!fallback)enriched.push(candidate);continue;}
         const url=candidate.submissionUrl && officialActivityUrl(candidate.submissionUrl,this.host,activity);
         if(!url){if(!fallback)enriched.push(candidate);markPartial('some assessment links could not be verified');continue;}
         try {
-          const details=await client.activity(session,url,activity,timeout());
+          const details=await (readActivity(position) ?? client.activity(session,url,activity,timeout()));
           if (candidate.classId && candidate.classId!==`COURSE-${details.courseId}`) {
             markPartial('an assessment course identity conflicted with the calendar');
             block(candidate.sourceEventId);

@@ -5,6 +5,7 @@ import type {Pool, PoolClient} from 'pg';
 import {AcademicEventRepository} from './repository.js';
 import type {PersistedRepositoryState} from './repository.js';
 import {ClassroomStorage} from './classroomStorage.js';
+import {PostgresCompanionStore} from '../companion/store.js';
 import type {PushSubscription} from 'web-push';
 import {readPushPreferences,type AcademicPushPreferences} from '../domain/pushPreferences.js';
 
@@ -51,10 +52,12 @@ export const sessionKey = (token: string) => createHash('sha256').update(token).
 
 export class SharedStorage {
   readonly classrooms: ClassroomStorage;
+  readonly companion: PostgresCompanionStore;
   private setup?: Promise<void>;
   constructor(private readonly pool: Pick<Pool, 'query' | 'connect'>, private readonly key: Buffer) {
     if (key.byteLength !== 32) throw new Error('CATALYST_SESSION_KEY must encode 32 random bytes.');
     this.classrooms = new ClassroomStorage(pool);
+    this.companion = new PostgresCompanionStore(pool);
   }
 
   private seal(value: unknown, context: string) {

@@ -14,7 +14,7 @@ export function PortalWork({source,compact = false}:{source:'lms'|'vitol';compac
   const statusMessage =
     report?.status === 'auth_required' ||
     (!report?.isConfigured && (vtopStatus === 'auth_required' || vtopStatus === 'unconfigured'))
-      ? 'We do this for your safety — just enter the CAPTCHA to refresh.'
+      ? 'This portal signed you out. Connect it again in Sources for new updates.'
       : report?.lastErrorCode === 'RATE_LIMITED'
         ? 'Please wait a moment and try syncing again.'
         : report?.status === 'degraded'

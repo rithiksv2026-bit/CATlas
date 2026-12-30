@@ -17,6 +17,7 @@ import {
   AppUser
 } from '../types.js';
 
+import { connectInstalled, listenToConnect, requestConnectSync } from '../connect.js';
 import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../domain/classrooms.js';
 
 type SyncJobView = {id:string; source:string; status:string; message?:string; automatic?:boolean; results?:import('../../connectors/syncResult.js').SourceSyncResults};
@@ -336,6 +337,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [forgetWorkspace]);
 
+  // Show new results as soon as the extension has saved them.
+  useEffect(() => {
+    const seen = new Map<string, number>();
+    let timer: number | undefined;
+    const stop = listenToConnect(({status}) => {
+      if (!status) return;
+      const first = seen.size === 0;
+      let changed = false;
+      for (const [source, portal] of Object.entries(status.portals)) {
+        const syncedAt = portal?.syncedAt ?? 0;
+        if (syncedAt > (seen.get(source) ?? 0)) { seen.set(source, syncedAt); changed = true; }
+      }
+      if (!changed || first) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void refreshData(), 400);
+    });
+    return () => { stop(); window.clearTimeout(timer); };
+  }, [refreshData]);
+
   // Expiry is enforced by the server. A local clock/timer must not log users out.
   useEffect(() => {
     if (workspaceExpiry === undefined) return;
@@ -393,7 +413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
         } else if (captchaNeeded) {
           setFeedbackMessage({
-            text: 'We do this for your safety — just enter the CAPTCHA to sync.',
+            text: 'VTOP needs you to sign in again before it can sync.',
             type: 'info',
           });
           setCaptchaPromptCount(count => count + 1);
@@ -442,6 +462,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string) => {
     if (!navigator.onLine || syncLock.current || syncJobRef.current) return;
+    // Portals that were read by the extension are refreshed by it, in this browser.
+    const wanted = source === 'all' ? Object.values(sourceReports) : [sourceReports[source]];
+    if (!semesterId && connectInstalled() && wanted.some(report => report?.connectionMethod === 'companion')) {
+      requestConnectSync();
+      setFeedbackMessage({ text: 'Reading your portals in background tabs. They close when they are done.', type: 'info' });
+      return;
+    }
     syncLock.current=true; setSyncInProgress(true);
     const epoch=authEpoch.current;
     try {
@@ -481,7 +508,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await refreshData();
       } else if (captchaNeeded) {
         setFeedbackMessage({
-          text: 'We do this for your safety — just enter the CAPTCHA to sync.',
+          text: 'VTOP needs you to sign in again before it can sync.',
           type: 'info',
         });
         setCaptchaPromptCount(count => count + 1);
@@ -805,6 +832,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           studentId: authedId,
           name: data.user.name || data.studentName || 'VTOP Student',
           vtopConnected: data.report ? data.report.isConfigured : true,
+          ...(data.user.workspace === true ? { workspace: true } : {}),
         };
         const sameAccount=currentUser?.studentId===authedId;
         if (!sameAccount) {

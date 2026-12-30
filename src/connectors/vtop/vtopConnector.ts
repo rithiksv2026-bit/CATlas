@@ -21,7 +21,8 @@ import {
   parseCalendarSemesters,
   resolveCalendarClassGroup,
 } from './academicCalendarConnector.js';
-import { VTOP_HOST, makeHttpsRequest, mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup, isTransientHttpStatus, isTransientNetError } from './vtopAuth.js';
+import { VTOP_HOST, makeHttpsRequest } from './vtopTransport.js';
+import { mergeCookies, inputValue, extractAuthorizedIDX, isVtopLoginMarkup, isTransientHttpStatus, isTransientNetError } from '../portalHtml.js';
 import {parsePortalAccount,readPortalAccounts,readMicrosoftEmail,PortalCredentialError} from './vtopPortalCredentials.js';
 
 const vtopPages = {
