@@ -15,7 +15,7 @@ import {InviteModal} from './screens/InviteModal.js';
 import {SettingsScreen} from './screens/SettingsScreen.js';
 import {HelpScreen} from './screens/HelpScreen.js';
 import {AppTutorial,TUTORIAL_KEY,tutorialSteps} from './components/AppTutorial.js';
-import {IntroOverlay} from './components/IntroOverlay.js';
+import {IntroOverlay,INTRO_SEEN_KEY} from './components/IntroOverlay.js';
 import {VtopConnectModal} from './components/VtopConnectModal.js';
 import {Button} from './components/Button.js';
 import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
@@ -23,6 +23,7 @@ import {SyncButton} from './components/SyncButton.js';
 import {UpdateNotice} from './components/UpdateNotice.js';
 import {officialVtopUrl} from './vtop.js';
 import {formatRelativeAge} from './format.js';
+import {LinkPhoneModal} from './components/LinkPhoneModal.js';
 import type {ScreenId} from './types.js';
 
 const academic=[
@@ -45,8 +46,14 @@ export function App() {
     const query=new URLSearchParams(window.location.search);
     if (query.get('skipIntro')==='true') return false;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
-    return true;
+    // The welcome plays once per device. After that, opening CATlas goes straight to the schedule.
+    try { return !localStorage.getItem(INTRO_SEEN_KEY); } catch { return false; }
   });
+  const [linkCode,setLinkCode]=useState<string|null>(()=>/^#link=([A-Za-z0-9-]{10,14})$/.exec(window.location.hash)?.[1] ?? null);
+  useEffect(()=>{
+    // Take a scanned code out of the address bar and history as soon as it has been read.
+    if (window.location.hash.startsWith('#link=')) window.history.replaceState(null,'',window.location.pathname+window.location.search);
+  },[]);
   const [mobileMore,setMobileMore]=useState(false);
   const mobileNavRef=useRef<HTMLElement>(null);
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
@@ -100,6 +107,11 @@ export function App() {
     if (typeof window.scrollTo === 'function') window.scrollTo({top:0});
   },[activeScreen]);
   const appInstall=useAppInstall();
+  const startWorkspace=useCallback(async()=>{
+    const response=await fetch('/api/v1/workspaces',{method:'POST'}).catch(()=>null);
+    if (response?.ok) await refreshData();
+    navigateTo(response?.ok ? 'sources' : 'landing');
+  },[navigateTo,refreshData]);
   const installButton=appInstall.installed ? null : (
     <Button type="button" variant="outline" onClick={() => void appInstall.install()} leftIcon={<Download size={16} aria-hidden="true"/>}>
       Install app
@@ -108,8 +120,9 @@ export function App() {
   const page=activeScreen==='landing'?'dashboard':activeScreen;
   const isHelp=page==='help' || page==='onboarding';
   const vtop=sourceReports.vtop;
-  const vtopNeedsSignIn=vtop?.status==='auth_required' || vtop?.status==='unconfigured' ||
-    (vtop?.isConfigured ?? currentUser?.vtopConnected)===false;
+  // A workspace that never used VTOP is complete without it. Only a connection that ended needs attention.
+  const vtopNeedsSignIn=vtop?.status==='auth_required' || (!currentUser?.workspace && (vtop?.status==='unconfigured' ||
+    (vtop?.isConfigured ?? currentUser?.vtopConnected)===false));
   const isLanding=!isHelp && page!=='not-found' && page!=='calendar' && !isAuthenticated;
   const showWorkspace=isAuthenticated && !isLanding;
   const active:ScreenId=page==='exam-detail'?'exams':
@@ -160,7 +173,7 @@ export function App() {
         <div className="catlas-skeleton h-24 w-full rounded-xl" aria-hidden="true" />
       </section>
     );
-    if (isLanding) return <LandingScreen onOpenLogin={openLogin} installButton={installButton}/>;
+    if (isLanding) return <LandingScreen onOpenLogin={openLogin} onStart={startWorkspace} onLinkCode={()=>setLinkCode('')} installButton={installButton}/>;
     switch (page) {
       case 'exams': return <ExamsScreen onOpenVtop={openLogin}/>;
       case 'calendar': return <CalendarScreen onReconnectVtop={openLogin}/>;
@@ -222,6 +235,7 @@ export function App() {
         setBlockedLoginTarget(loginTarget);
         setLoginTarget(null);
       }}/>
+    {linkCode!==null && <LinkPhoneModal open initialCode={linkCode} replacing={isAuthenticated} onClose={()=>setLinkCode(null)} onLinked={async()=>{await refreshData();navigateTo('dashboard');}}/>}
     {feedbackMessage && <div ref={toast} className="workspace-toast" data-tone={feedbackMessage.type}
       onMouseLeave={scheduleToastDismiss}
       onBlur={event=>{
@@ -270,16 +284,17 @@ export function App() {
       <main className={showWorkspace?'workspace-content':'workspace-landing'} id="main-content" tabIndex={-1}>
         <UpdateNotice busy={showLogin || !!syncJob || syncInProgress || showIntro} hidden={showIntro}/>
         {blockedLoginTarget && !isOffline && <aside className="workspace-note mb-4" aria-label="VTOP sign-in">
-          <p role="status">For your safety, VTOP requested a quick CAPTCHA check — just enter the CAPTCHA to continue.</p>
+          <p role="status"><strong>VTOP is asking for reCAPTCHA right now.</strong> That check only works on VTOP's own page, so it can't be completed here. On a laptop, CATlas Connect reads VTOP after you sign in there. LMS and VITOL can be connected without VTOP.</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button type="button" size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Enter CAPTCHA</Button>
+            <Button type="button" size="sm" onClick={()=>{setBlockedLoginTarget(null);if(isAuthenticated)navigateTo('sources');else void startWorkspace();}}>See other ways to connect</Button>
+            <Button type="button" size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Try VTOP again</Button>
             <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
             <Button size="sm" variant="ghost" onClick={()=>setBlockedLoginTarget(null)}>Dismiss</Button>
           </div>
         </aside>}
         {isAuthenticated && !isOffline && vtopNeedsSignIn && !blockedLoginTarget && <aside className="workspace-reconnect" role="status">
-          <div><strong>Quick safety check</strong><p>We do this for your safety — just enter the CAPTCHA to continue. Your saved exams and coursework are still available.</p></div>
-          <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={openLogin}>Enter CAPTCHA</Button>
+          <div><strong>{vtop?.status==='auth_required' ? 'VTOP signed you out' : 'VTOP is not connected'}</strong><p>Sign in again to get new exam updates. Your saved exams and coursework are still here.</p></div>
+          <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={openLogin}>Sign in to VTOP</Button>
         </aside>}
         {isAuthenticated && isOffline && <div className="workspace-offline">
           <WifiOff size={20} aria-hidden="true"/>

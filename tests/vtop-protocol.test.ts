@@ -116,31 +116,12 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(requests.map(r=>r.options.path)).toEqual(['/vtop/login','/vtop/open/page']);
   });
 
-  it('uses a fresh attempt for one opted-in CAPTCHA retry and never loops',async()=>{
+  it('never answers or resubmits a CAPTCHA by itself',async()=>{
     sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
-    const requests=upstream([{body:'<p>Invalid Captcha</p>'},{body:'<p>Invalid Captcha</p>'}]);
-    const retry=vi.fn(async()=>{
-      sessionMap.set('fresh',{cookies:['JSESSIONID=fresh'],csrf:'new-csrf',createdAt:Date.now()});
-      return {sessionId:'fresh',captcha:'ABC234'};
-    });
-    const result=await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL',undefined,retry);
-    expect(result).toMatchObject({success:false,error:'INVALID_CAPTCHA'});
-    expect(retry).toHaveBeenCalledTimes(1);
-    expect(requests.filter(r=>r.options.method==='POST')).toHaveLength(2);
-    expect(sessionMap.has('fresh')).toBe(false);
+    const requests=upstream([{body:'<p>Invalid Captcha</p>'}]);
+    expect(await authenticateVtop('attempt','SYNTHETIC','fictional','WRONG')).toMatchObject({success:false,error:'INVALID_CAPTCHA'});
+    expect(requests).toHaveLength(1);
   });
-
-  it('can complete sign-in after a single explicitly accepted CAPTCHA retry',async()=>{
-    sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
-    const requests=upstream([{body:'<p>Invalid Captcha</p>'},{body:protectedPage}]);
-    const retry=vi.fn(async()=>{
-      sessionMap.set('fresh',{cookies:['JSESSIONID=fresh'],csrf:'new-csrf',createdAt:Date.now()});
-      return {sessionId:'fresh',captcha:'ABC234'};
-    });
-    expect(await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL',undefined,retry)).toMatchObject({success:true,authorizedID:'server-issued-id'});
-    expect(requests.filter(r=>r.options.method==='POST')).toHaveLength(2);
-  });
-
   it('does not retry a rejected password or rate limit',async()=>{
     for(const reply of [{body:'<p>Invalid Password</p>'},{status:429,body:'<p>Invalid Captcha</p>'}]){
       sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});

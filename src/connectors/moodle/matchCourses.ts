@@ -45,7 +45,8 @@ export function courseCandidates(course: MoodleCourse, registrations: TimetableR
 export function matchCourseSubjects(courses:MoodleCourse[], registrations:TimetableRegistration[], semesterLabel?:string, requireTerm=false) {
   const codes=[...new Set(registrations.map(row=>row.courseCode))];
   const term=(value:string)=>{
-    const found=/\b(win(?:ter)?|fall|summer)(?:\s+sem(?:ester)?)?\s+(20\d{2})\s*[-/]\s*(?:20)?(\d{2})\b/i.exec(value);
+    // The portals write the same term as "Winter Semester 2026-27", "WINTER SEMESTER - 2026–2027" and "WINSEM 2026-27".
+    const found=/\b(win(?:ter)?|fall|summer)(?:\s*sem(?:ester)?)?\s*[-–—:]?\s*(20\d{2})\s*[-–—/]\s*(?:20)?(\d{2})\b/i.exec(value);
     return found ? [found[1]!.toLowerCase().startsWith('win')?'winter':found[1]!.toLowerCase(),found[2],found[3],/\bindustry\b/i.test(value)?'industry':/\bspecial\b/i.test(value)?'special':'regular'].join(':') : undefined;
   };
   const termKey=semesterLabel?term(semesterLabel):undefined;

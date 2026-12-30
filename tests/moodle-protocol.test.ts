@@ -66,7 +66,7 @@ describe('Moodle attended protocol with fictional data',()=>{
     await expect(client.enrolledCourses({host:'lms.vit.ac.in',userId:42,sesskey:'syntheticKey',cookies:['MoodleSession=synthetic']})).rejects.toMatchObject({code:'PARSER_ERROR'});
   });
   it.each([['lms', LmsConnector], ['vitol', VitolConnector]] as const)(
-    'checks %s instructors serially after fetching the personal calendar',
+    'checks at most four %s instructors at a time, after fetching the personal calendar',
     async (source, Connector) => {
       const connector = new Connector();
       connector.setSession({source,cookies:'MoodleSession=synthetic',csrfToken:'testKey',authorizedId:'42',createdAt:new Date().toISOString()});
@@ -91,7 +91,7 @@ describe('Moodle attended protocol with fictional data',()=>{
       });
       const result = await connector.sync({studentId:'SYNTHETIC',timetable:{semesterId:'CH202600001',registrations}});
       expect(result.success).toBe(true);
-      expect(peak).toBe(1);
+      expect(peak).toBe(4);
       expect(teachers).toHaveBeenCalledTimes(7);
       expect(connector.getStatusReport().matchedCourses).toHaveLength(7);
     },

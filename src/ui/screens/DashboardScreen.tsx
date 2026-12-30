@@ -1,28 +1,13 @@
-import React, {useState} from 'react';
-import noExamsImage from '../assets/no-exams-yay.webp';
-import {ArrowRight, CalendarDays, ClipboardList, GraduationCap, Clock, MapPin} from 'lucide-react';
+import React, {useMemo, useState} from 'react';
+import {ArrowRight, MapPin} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {ExamTicketCard} from '../components/ExamTicketCard.js';
-import {PortalWork} from './PortalWork.js';
+import {Button} from '../components/Button.js';
+import {SemesterLine} from '../components/SemesterLine.js';
+import {dayName,upcomingStops} from '../timeline.js';
 import {getExamTiming,isRecentPastExam,isVisibleOfficialExam} from '../../domain/examVisibility.js';
-import {parseValidDate,safeFormatDate} from '../format.js';
-import type {CanonicalEvent} from '../types.js';
-
-const examDateLabel = new Intl.DateTimeFormat('en-IN', {day:'numeric', month:'short', timeZone:'Asia/Kolkata'});
-
-function examCountdown(startsOn?: string): string | undefined {
-  const target = parseValidDate(startsOn);
-  if (!target) return undefined;
-  const now = new Date();
-  const istNow = new Date(now.getTime() + 330 * 60_000);
-  const todayUtc = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate());
-  const targetUtc = Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate());
-  const days = Math.round((targetUtc - todayUtc) / 86_400_000);
-  if (days < 0) return undefined;
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Tomorrow';
-  return `In ${days} days`;
-}
+import {formatRelativeAge} from '../format.js';
+import type {CanonicalEvent, SourceStatusReport} from '../types.js';
 
 const PAST_CATEGORY_ORDER = ['CAT I', 'CAT II', 'CAT', 'FAT', 'Lab', 'Other'] as const;
 
@@ -65,7 +50,7 @@ function ExamGroups({upcoming,past,allPast,compact=false,onOpenVtop}:{upcoming:C
         : needsSignIn ? <div className="workspace-note flex flex-wrap items-center justify-between gap-2">
           <p>{isOffline ? 'Go online to check for new exams.' : vtop?.lastSuccessfulSyncAt ? 'No upcoming exams in your saved schedule.' : 'Sign in to VTOP to check for new exams.'}</p>
           {!isOffline && onOpenVtop && !syncJob && <button type="button" className="workspace-text-link" onClick={onOpenVtop}>
-            {vtop?.status==='auth_required' ? 'Enter CAPTCHA' : 'Connect VTOP'}
+            {vtop?.status==='auth_required' ? 'Sign in to VTOP' : 'Connect VTOP'}
           </button>}
         </div> : <p className="workspace-note">{sourceReports.vtop?.lastErrorMessage ||
           (sourceReports.vtop?.status==='live_synced'?'No upcoming exams were returned.':'Sync VTOP to check for upcoming exams.')}</p>}
@@ -115,46 +100,55 @@ export function ExamsScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
   </div>;
 }
 
+const lines = [
+  {id:'vtop',name:'VTOP',what:['exam','exams'],page:'exams'},
+  {id:'lms',name:'LMS',what:['assignment','assignments'],page:'assignments'},
+  {id:'vitol',name:'VITOL',what:['quiz','quizzes'],page:'quizzes'},
+] as const;
+
+function lineStatus(report?: SourceStatusReport) {
+  if (report?.status==='auth_required') return 'Signed out. Showing saved data';
+  if (!report?.isConfigured) return 'Not connected';
+  if (!report.lastSuccessfulSyncAt) return 'Connected, not synced yet';
+  return `Synced ${formatRelativeAge(Date.parse(report.lastSuccessfulSyncAt))}`;
+}
+
 export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
-  const {events,sourceReports,navigateTo,currentUser}=useApp();
-  const groups=useExamGroups();
-  const semester=sourceReports.vtop?.semesters?.find(option=>option.id===sourceReports.vtop.semesterId);
-  const nextExam=groups.upcoming[0];
-  const shortcuts=[
-    {label:'Upcoming exams',count:groups.upcoming.length,page:'exams',Icon:CalendarDays,tone:'is-vtop'},
-    {label:'LMS assignments',count:events.filter(event=>event.origin==='lms'&&event.status!=='completed'&&event.status!=='cancelled').length,page:'assignments',Icon:ClipboardList,tone:'is-lms'},
-    {label:'VITOL quizzes',count:events.filter(event=>event.origin==='vitol'&&event.status!=='completed'&&event.status!=='cancelled').length,page:'quizzes',Icon:GraduationCap,tone:'is-vitol'},
-  ] as const;
-  const countLabel=(page:string,count:number)=>{
-    if(count)return String(count);
-    const report=sourceReports[page==='exams'?'vtop':page==='assignments'?'lms':'vitol'];
-    return report?.status==='live_synced'?'0':'—';
-  };
-  const dateLabel=new Intl.DateTimeFormat('en-IN',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Kolkata'}).format(new Date());
-  const pending=events.filter(e=>(e.origin==='lms'||e.origin==='vitol')&&e.status!=='completed'&&e.status!=='cancelled');
-  const now=Date.now();
-  const deadline=(e:CanonicalEvent)=>{
-    if(e.dueAt)return Date.parse(e.dueAt);
-    if(!e.startsOn)return NaN;
-    const rawTime=e.startsAt || '23:59';
-    const time=/^\d{2}:\d{2}$/.test(rawTime)?`${rawTime}:00`:rawTime;
-    return Date.parse(`${e.startsOn}T${time}+05:30`);
-  };
-  const nextWork=pending.filter(e=>Number.isFinite(deadline(e))&&deadline(e)>=now).sort((a,b)=>deadline(a)-deadline(b)).slice(0,4);
-  return <div className="workspace-dashboard catlas-home">
-    <div className="catlas-page-heading"><div><p className="catlas-date">{dateLabel}</p><h1>Your academic dashboard</h1><p>{currentUser?.studentId || 'VIT Chennai'}{semester?.label ? ` · ${semester.label}` : ''}</p></div><button type="button" className="catlas-outline" onClick={()=>navigateTo('calendar')}><CalendarDays size={17} aria-hidden="true"/> Calendar <ArrowRight size={15} aria-hidden="true"/></button></div>
-    <div className="workspace-shortcuts">
-      {shortcuts.map(({label,count,page,Icon,tone})=><button key={page} type="button" onClick={()=>navigateTo(page)} className={`workspace-shortcut ${tone}`}><span className={`workspace-icon ${tone}`}><Icon size={19} aria-hidden="true"/></span><span><strong>{countLabel(page,count)}</strong><span>{label}</span></span><ArrowRight size={16} aria-hidden="true"/></button>)}
-    </div>
-    <div className="catlas-home-grid">
-      <section className="catlas-next"><div className="catlas-next-top"><span><CalendarDays size={18} aria-hidden="true"/> NEXT EXAM</span><span className="catlas-next-badges">{nextExam && examCountdown(nextExam.startsOn) && <span className="catlas-countdown-pill">{examCountdown(nextExam.startsOn)}</span>}<span>VTOP</span></span></div>
-      {nextExam ? <><p className="catlas-next-date">{nextExam.startsOn ? safeFormatDate(parseValidDate(nextExam.startsOn), examDateLabel, nextExam.startsOn) : 'Date to be announced'}</p><h2>{nextExam.title}</h2><p>{nextExam.courseCode}</p><div className="catlas-next-meta"><span><Clock size={16} aria-hidden="true"/>{nextExam.startsAt || 'Time pending'}{nextExam.endsAt ? ` – ${nextExam.endsAt}` : ''}</span><span><MapPin size={16} aria-hidden="true"/>{nextExam.venue || 'Venue pending'}{nextExam.seatNo ? ` · Seat ${nextExam.seatNo}` : ''}</span></div><button type="button" onClick={()=>navigateTo('exam-detail',{eventId:nextExam.id})}>Exam details & seating <ArrowRight size={17} aria-hidden="true"/></button></> : (sourceReports.vtop?.status==='live_synced' || Boolean(sourceReports.vtop?.lastSuccessfulSyncAt)) ? <div className="catlas-empty-exams"><img src={noExamsImage} alt="Happy celebratory illustration" className="catlas-empty-exams-image"/><div className="catlas-empty-exams-copy"><h2>There are no exams, Yay!</h2><p>No upcoming exams are in your current VTOP schedule. Relax a little and keep an eye on assignments and quizzes.</p></div><button type="button" onClick={()=>navigateTo('sources')}>Manage connection <ArrowRight size={17} aria-hidden="true"/></button></div> : <><h2>Exam schedule not yet confirmed</h2><p>{sourceReports.vtop?.lastErrorMessage || 'Sync VTOP to check for upcoming exams.'}</p><button type="button" onClick={()=>navigateTo('sources')}>Manage connection <ArrowRight size={17} aria-hidden="true"/></button></>}
+  const {events,sourceReports,navigateTo,isOffline}=useApp();
+  const stops=useMemo(()=>upcomingStops(events),[events]);
+  const semester=sourceReports.vtop?.semesters?.find(option=>option.id===sourceReports.vtop?.semesterId);
+  const today=new Intl.DateTimeFormat('en-IN',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Kolkata'}).format(new Date());
+  const next=stops[0];
+  const connected=lines.some(({id})=>sourceReports[id]?.isConfigured || sourceReports[id]?.lastSuccessfulSyncAt);
+  return <div className="line-home">
+    <header className="line-lead">
+      <p>{today}{semester?.label ? `, ${semester.label}` : ''}</p>
+      <h1>{next ? <>{next.event.title} <em data-line={next.line}>{next.verb} {dayName(next.day)}{next.clock ? ` at ${next.clock}` : ''}</em></>
+        : connected ? 'Nothing due ahead' : 'Your map starts here'}</h1>
+      {next?.line==='vtop' && next.event.venue && <p className="line-lead-seat"><MapPin size={16} aria-hidden="true"/>{next.event.venue}{next.event.seatNo ? `, seat ${next.event.seatNo}` : ''}{next.event.reportingAt ? `. Report by ${next.event.reportingAt}` : ''}</p>}
+    </header>
+    <div className="line-columns">
+      <section aria-label="What is ahead">
+        {stops.length ? <SemesterLine stops={stops}/> : <div className="workspace-panel line-empty">
+          <p>{connected ? 'No upcoming exams, assignments or quizzes in your synced portals. New ones appear here after a sync.'
+            : 'Connect VTOP, LMS or VITOL and every exam and deadline appears here in order.'}</p>
+          {!isOffline && <div className="line-empty-actions">
+            <Button onClick={()=>navigateTo('sources')}>{connected ? 'Check connections' : 'Connect a portal'}</Button>
+            {!connected && onOpenVtop && <Button variant="outline" onClick={onOpenVtop}>Sign in with VTOP here</Button>}
+          </div>}
+        </div>}
       </section>
-      <section className="workspace-panel catlas-agenda"><div className="workspace-section-heading"><h2>Next deadlines</h2><button type="button" className="workspace-text-link" onClick={()=>navigateTo('calendar')}>Calendar <ArrowRight size={15} aria-hidden="true"/></button></div>
-      {nextWork.length ? nextWork.map(e=><button type="button" className="catlas-agenda-row" key={e.id} onClick={()=>navigateTo(e.origin==='lms'?'assignments':'quizzes')}><span className={`workspace-icon ${e.origin==='lms'?'is-lms':'is-vitol'}`}>{e.origin==='lms'?<ClipboardList size={17} aria-hidden="true"/>:<GraduationCap size={17} aria-hidden="true"/>}</span><span><strong>{e.title}</strong><small>{e.courseCode} · {new Date(deadline(e)).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})}</small></span><ArrowRight size={15} aria-hidden="true"/></button>):<p className="workspace-note">{(sourceReports.lms?.status==='live_synced' || Boolean(sourceReports.lms?.lastSuccessfulSyncAt)) && (sourceReports.vitol?.status==='live_synced' || Boolean(sourceReports.vitol?.lastSuccessfulSyncAt)) ? 'No upcoming deadlines in your synced data.' : 'The latest assignment and quiz deadlines haven’t been verified.'}</p>}
-      </section>
+      <aside aria-label="Portals" className="line-legend">
+        {lines.map(({id,name,what,page})=>{
+          const count=stops.filter(stop=>stop.line===id).length;
+          return <button type="button" key={id} data-line={id} onClick={()=>navigateTo(page)}>
+            <i aria-hidden="true"/>
+            <span><strong>{name}</strong><small>{lineStatus(sourceReports[id])}</small></span>
+            <span className="line-count"><b>{count}</b> {what[count===1?0:1]}</span>
+          </button>;
+        })}
+        <button type="button" className="workspace-text-link" onClick={()=>navigateTo('calendar')}>Open calendar <ArrowRight size={15} aria-hidden="true"/></button>
+      </aside>
     </div>
-    <ExamGroups {...groups} onOpenVtop={onOpenVtop} compact/>
-    <div className="workspace-portal-grid"><PortalWork source="lms" compact/><PortalWork source="vitol" compact/></div>
   </div>;
 }

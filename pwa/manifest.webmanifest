@@ -6,8 +6,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#5145cd",
-  "background_color": "#5145cd",
+  "theme_color": "#12282d",
+  "background_color": "#12282d",
   "icons": [
     {
       "src": "/icons/catlas-atlas-192.png",

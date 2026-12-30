@@ -15,6 +15,9 @@ export interface AppUser {
   studentId: string;
   name: string;
   vtopConnected: boolean;
+  /** A private workspace that was started without a verified VTOP sign-in. */
+  workspace?: boolean;
+  portalId?: string;
 }
 
 export type ScreenId = 
@@ -70,7 +73,7 @@ export interface SourceStatusReport {
   source: 'vtop' | 'lms' | 'vitol';
   displayName: string;
   host: string;
-  connectionMethod: 'attended_session' | 'moodle_api' | 'unconfigured';
+  connectionMethod: 'attended_session' | 'moodle_api' | 'companion' | 'unconfigured';
   status: 'live_synced' | 'connected' | 'unconfigured' | 'auth_required' | 'degraded';
   isConfigured: boolean;
   lastAttemptAt?: string;

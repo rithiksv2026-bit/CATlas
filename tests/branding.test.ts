@@ -22,18 +22,17 @@ describe('CATlas branding assets',()=>{
       for(const alias of ['catlas','catalystcc'])expect(readFileSync('pwa/icons/'+alias+'-'+size+'.png').equals(p)).toBe(true);
     }
   });
-  it('uses the cinematic GIF intro clip and posts completion',()=>{
+  it('uses an original drawn intro that posts completion, with no inline script or outside file',()=>{
     const intro=read('pwa/catlas-intro.html');
-    expect(intro).toContain('/intro-clip.gif');
-    expect(intro).toContain('/icons/catlas-atlas-192.png');
-    expect(intro).toContain('catlas-intro-complete');
-    expect(readFileSync('pwa/intro-clip.gif').subarray(0,6).toString('ascii')).toBe('GIF89a');
+    expect(intro).toContain('<svg');
+    expect(intro).toContain('<script src="/catlas-intro.js"></script>');
+    expect(intro).not.toMatch(/https?:|\.gif/);
+    expect(read('pwa/catlas-intro.js')).toContain('catlas-intro-complete');
   });
-  it('uses a dark #05061a boot canvas without the purple splash screen in index.html',()=>{
+  it('starts on the brand colour and loads nothing from another site',()=>{
     const html=read('index.html');
-    expect(html).not.toContain('catlas-boot');
-    expect(html).toContain('background:#05061a');
-    expect(html).toContain('<link rel="preload" as="image" href="/intro-clip.gif" />');
+    expect(html).toContain('background:#12282d');
+    expect(html).not.toMatch(/https?:/);
     expect(html).toContain('<div id="root"></div>');
   });
 });

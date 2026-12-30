@@ -8,6 +8,7 @@ import {
   SourceHealth,
   EventOrigin,
 } from '../domain/types.js';
+import type {CompanionSourceState, CompanionState} from '../companion/types.js';
 
 export interface PersistedRepositoryState {
   events: CanonicalEvent[];
@@ -18,6 +19,7 @@ export interface PersistedRepositoryState {
   savedAt: string;
   plannerAlerts?: Array<[string, {enabled:boolean; read:Array<[string, number]>}]>;
   academicPush?: Array<[string,{eventIds:string[];reconnect:string[]}]>;
+  companion?: Array<[string, CompanionState]>;
 }
 
 /**
@@ -33,6 +35,7 @@ export class AcademicEventRepository {
   private plannerAlerts = new Map<string, {enabled:boolean; read:Array<[string, number]>}>();
   private sourceHealthMap: Map<EventOrigin, SourceHealth> = new Map();
   private academicPush = new Map<string,{eventIds:string[];reconnect:string[]}>();
+  private companion = new Map<string, CompanionState>();
 
   constructor(private persistenceFilePath?: string | null, snapshot?: PersistedRepositoryState) {
     if (snapshot) {
@@ -49,6 +52,7 @@ export class AcademicEventRepository {
       events: [...this.events.values()], versions: this.versions, fieldChanges: this.fieldChanges,
       notifications: this.notifications, sourceHealth: this.getAllSourceHealth(),
       plannerAlerts: [...this.plannerAlerts], academicPush:[...this.academicPush],
+      companion: [...this.companion],
       savedAt: new Date().toISOString(),
     };
   }
@@ -64,6 +68,7 @@ export class AcademicEventRepository {
     this.notifications = Array.isArray(data.notifications) ? data.notifications : [];
     this.plannerAlerts = new Map(data.plannerAlerts ?? []);
     this.academicPush = new Map(data.academicPush ?? []);
+    this.companion = new Map(data.companion ?? []);
     if (data.sourceHealth) {
       this.sourceHealthMap = new Map(Object.entries(data.sourceHealth) as [EventOrigin, SourceHealth][]);
     }
@@ -136,11 +141,26 @@ export class AcademicEventRepository {
     this.versions = [];
     this.fieldChanges = [];
     this.notifications = [];
-    this.plannerAlerts.clear();this.academicPush.clear();
+    this.plannerAlerts.clear();this.academicPush.clear();this.companion.clear();
     this.resetHealth();
     this.saveToFile();
   }
 
+  /** Last upload from the browser extension, by portal. */
+  public companionState(owner: string): CompanionState { return this.companion.get(owner) ?? {}; }
+  public setCompanionState(owner: string, source: keyof CompanionState, state: CompanionSourceState | undefined) {
+    const next = {...this.companion.get(owner), [source]: state};
+    if (!state) delete next[source];
+    this.companion.set(owner, next);
+    this.saveToFile();
+  }
+  /** An upload has no browser session, so it adds its own events and leaves the rest of the list alone. */
+  public addAcademicPushVisibility(owner: string, events: CanonicalEvent[]) {
+    const context = this.academicPush.get(owner) ?? {eventIds: [], reconnect: []};
+    context.eventIds = [...new Set([...context.eventIds, ...events.map(event => event.id)])];
+    this.academicPush.set(owner, context);
+    this.saveToFile();
+  }
   // Push eligibility is persisted with the same transaction as the verified event snapshot.
   // A worker must not send an alert for an event hidden by the student's portal filters.
   public setAcademicPushVisibility(owner:string,events:CanonicalEvent[]) {

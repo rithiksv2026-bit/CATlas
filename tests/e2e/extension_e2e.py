@@ -1,0 +1,138 @@
+"""Real Chromium + the built extension + the CATlas server, against fictional portals. No university system is contacted.
+
+Run: npm run test:extension   (needs Python Playwright, a Chromium build and openssl)
+"""
+import glob, json, os, pathlib, subprocess, sys, tempfile, time, urllib.request
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+PORT, TLS = 3199, 8449
+SITE = f'http://localhost:{PORT}'
+shots = pathlib.Path(os.environ['E2E_SHOTS']) if os.environ.get('E2E_SHOTS') else None
+work = pathlib.Path(tempfile.mkdtemp())
+procs = []
+
+def start(*args, **env):
+    p = subprocess.Popen(args, cwd=ROOT, env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    procs.append(p)
+    return p
+
+def wait_for(check, seconds=60, what='condition'):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            value = check()
+            if value: return value
+        except Exception: pass
+        time.sleep(0.25)
+    raise AssertionError('Timed out: ' + what)
+
+def ok(name, condition, detail=''):
+    print(('PASS ' if condition else 'FAIL ') + name + (f'  {detail}' if detail else ''))
+    if not condition: raise SystemExit(1)
+
+try:
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=mock', '-keyout', work/'k.pem', '-out', work/'c.pem'], check=True, capture_output=True)
+    start('node', 'tests/e2e/mock-portals.mjs', str(work/'c.pem'), str(work/'k.pem'), str(TLS))
+    start('node', 'dist/server.js', PORT=str(PORT), NODE_ENV='test-e2e')
+    wait_for(lambda: urllib.request.urlopen(SITE + '/api/v1/status').status == 200, what='server')
+    subprocess.run(['node', 'scripts/build-extension.mjs'], cwd=ROOT, check=True, capture_output=True,
+                   env={**os.environ, 'CATLAS_API': SITE, 'CATLAS_ORIGINS': SITE, 'CATLAS_EXTENSION_OUT': 'dist-e2e'})
+    ext = str(ROOT/'extension'/'dist-e2e')
+    chrome = os.environ.get('CHROMIUM') or next(iter(sorted(glob.glob('/opt/pw-browsers/chromium-*/chrome-linux*/chrome'))), None)
+    rules = ','.join(f'MAP {h} 127.0.0.1:{TLS}' for h in ['vtopcc.vit.ac.in', 'lms.vit.ac.in', 'vitolcc.vit.ac.in'])
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(str(work/'profile'), executable_path=chrome, headless=False, viewport={'width': 1280, 'height': 860},
+            args=['--headless=new', f'--disable-extensions-except={ext}', f'--load-extension={ext}', f'--host-resolver-rules={rules}', '--ignore-certificate-errors', '--no-proxy-server'])
+        worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker')
+        ext_id = worker.url.split('/')[2]
+        portals = lambda: worker.evaluate('chrome.storage.local.get("portals").then(x=>x.portals||{})')
+        site = ctx.new_page()
+        site.goto(SITE + '/?skipIntro=true')
+        ok('the site can see that the extension is installed', bool(site.evaluate('document.documentElement.dataset.catlasConnect')))
+
+        # A brand-new student with no VTOP sign-in at all.
+        ok('a private workspace starts without VTOP', site.evaluate("fetch('/api/v1/workspaces',{method:'POST'}).then(r=>r.json())")['created'])
+        code = site.evaluate("fetch('/api/v1/companion/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:'{\"kind\":\"extension\"}'}).then(r=>r.json())")['code']
+        site.evaluate("code=>window.postMessage({to:'catlas-connect',type:'pair',code},location.origin)", code)
+        wait_for(lambda: worker.evaluate('chrome.storage.local.get("token").then(x=>!!x.token)'), what='pairing')
+        ok('one click links the browser', True)
+        wait_for(lambda: all(portals().get(s, {}).get('state') == 'signed_out' for s in ['vtop', 'lms', 'vitol']), what='signed-out states')
+        ok('signed-out portals are reported as signed out, not as errors', True)
+        for page in ctx.pages:
+            if page is not site and 'vit.ac.in' in page.url: page.close()
+
+        # The student signs in on the official pages, including the one with reCAPTCHA. The extension only watches.
+        vtop = ctx.new_page(); vtop.goto('https://vtopcc.vit.ac.in/vtop/login')
+        ok('VTOP is showing the reCAPTCHA form that the old app could not handle', vtop.locator('.g-recaptcha').count() == 1)
+        vtop.click('button')
+        wait_for(lambda: portals().get('vtop', {}).get('state') in ('synced', 'partial', 'failed'), what='VTOP sync')
+        ok('VTOP syncs right after sign-in', portals()['vtop']['state'] == 'synced', json.dumps(portals()['vtop']))
+        for host, source in [('lms.vit.ac.in', 'lms'), ('vitolcc.vit.ac.in', 'vitol')]:
+            tab = ctx.new_page(); tab.goto(f'https://{host}/signin-for-test')
+            wait_for(lambda: portals().get(source, {}).get('state') in ('synced', 'partial', 'failed'), what=source)
+            ok(f'{source.upper()} syncs right after sign-in', portals()[source]['state'] == 'synced', json.dumps(portals()[source]))
+
+        data = site.evaluate("fetch('/api/v1/workspace').then(r=>r.json())")
+        by = lambda s: [e for e in data['events'] if e['origin'] == s]
+        ok('2 exams arrive with seats', len(by('vtop')) == 2 and all(e.get('seatNo') and e.get('venue') for e in by('vtop')))
+        ok('3 assignments arrive, including a course VTOP does not list', len(by('lms')) == 3)
+        ok('a submitted assignment is marked complete', [e['status'] for e in by('lms') if 'Problem' in e['title']] == ['completed'])
+        ok('the quiz from a "2026–2027" course arrives', len(by('vitol')) == 1)
+        ok('courses are matched to the timetable', sum(e.get('semesterVerification') == 'verified' for e in by('lms')) == 2)
+        ok('the academic calendar arrives', len(data['academicCalendar']) > 5, str(len(data['academicCalendar'])))
+        ok('source status is live', data['statusReports']['vtop']['status'] == 'live_synced' and data['statusReports']['vtop']['connectionMethod'] == 'companion')
+        raw = json.dumps(data)
+        ok('no account number, token or key reached the server', '24TST0001' not in raw and '11111111-2222' not in raw and 'abc123XYZ9' not in raw)
+        token_seen = vtop.evaluate("document.documentElement.outerHTML.includes('cat_')")
+        ok('the device token is not exposed to portal pages', not token_seen)
+
+        # Sync now from the CATlas page, with no portal tab open: background tabs open, read and close.
+        for page in list(ctx.pages):
+            if 'vit.ac.in' in page.url: page.close()
+        before = {s: portals()[s]['at'] for s in portals()}
+        site.evaluate("window.postMessage({to:'catlas-connect',type:'sync'},location.origin)")
+        wait_for(lambda: all(portals()[s]['at'] > before[s] and portals()[s]['state'] in ('synced', 'partial') for s in before), what='sync now')
+        wait_for(lambda: not [x for x in ctx.pages if 'vit.ac.in' in x.url], 10, 'tabs to close')
+        ok('Sync now refreshes all three portals and closes its tabs', True)
+        again = site.evaluate("fetch('/api/v1/workspace').then(r=>r.json())")
+        ok('syncing again creates no duplicates', len(again['events']) == len(data['events']))
+
+        popup = ctx.new_page(); popup.set_viewport_size({'width': 320, 'height': 420}); popup.goto(f'chrome-extension://{ext_id}/popup.html')
+        popup.wait_for_selector('#portals li')
+        ok('the popup shows all three portals', popup.locator('#portals li').count() == 3)
+        if shots: popup.screenshot(path=str(shots/'popup.png'))
+
+        # Open the same workspace on a phone.
+        phone_code = site.evaluate("fetch('/api/v1/companion/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:'{\"kind\":\"phone\"}'}).then(r=>r.json())")['code']
+        phone = p.chromium.launch(executable_path=chrome, args=['--headless=new', '--no-proxy-server'], headless=False).new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2).new_page()
+        phone.goto(SITE + '/?skipIntro=true')
+        link = "code=>fetch('/api/v1/companion/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})}).then(r=>r.status)"
+        ok('a phone opens the same workspace with a code', phone.evaluate(link, phone_code) == 200)
+        ok('the phone sees the same events', len(phone.evaluate("fetch('/api/v1/workspace').then(r=>r.json())")['events']) == len(data['events']))
+        ok('a used code does not work again', phone.evaluate(link, phone_code) == 410)
+        for route in ['dashboard', 'sources', 'calendar', 'settings']:
+            phone.goto(f'{SITE}/{route}?skipIntro=true'); phone.wait_for_timeout(500)
+            ok(f'{route} fits a phone screen', phone.evaluate('document.documentElement.scrollWidth<=innerWidth'), str(phone.evaluate('[document.documentElement.scrollWidth,innerWidth]')))
+        if shots:
+            for name, page in [('desktop', site), ('phone', phone)]:
+                for route in ['dashboard', 'sources', 'exams', 'calendar', 'assignments']:
+                    page.goto(f'{SITE}/{route}?skipIntro=true&theme=light'); page.wait_for_timeout(900)
+                    page.screenshot(path=str(shots/f'{name}-{route}.png'), full_page=True)
+                page.goto(f'{SITE}/dashboard?skipIntro=true&theme=dark'); page.wait_for_timeout(900)
+                page.screenshot(path=str(shots/f'{name}-dashboard-dark.png'), full_page=True)
+
+        devices = site.evaluate("fetch('/api/v1/companion/devices').then(r=>r.json())")['devices']
+        site.evaluate("id=>fetch('/api/v1/companion/devices/'+id,{method:'DELETE'})", devices[0]['id'])
+        site.evaluate("window.postMessage({to:'catlas-connect',type:'sync'},location.origin)")
+        wait_for(lambda: not worker.evaluate('chrome.storage.local.get("token").then(x=>!!x.token)'), what='revocation')
+        ok('removing a browser in CATlas revokes its access', True)
+        import ssl
+        ctx_ssl = ssl.create_default_context(cafile=str(work/'c.pem')); ctx_ssl.check_hostname = False
+        portal_log = json.load(urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx_ssl)).open(f'https://127.0.0.1:{TLS}/__log'))
+        ok('the portals saw no bad origin, CSRF token or session key', portal_log['log'] == [], json.dumps(portal_log))
+        ok('repeat syncs stay light on VTOP', portal_log['vtopRequests'] < 90, str(portal_log['vtopRequests']))
+        ctx.close()
+    print('ALL PASSED')
+finally:
+    for proc in procs: proc.terminate()

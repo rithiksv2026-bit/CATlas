@@ -1,4 +1,4 @@
-import {visibleVtopResponse} from './vtopAuth.js';
+import {visibleVtopResponse} from '../portalHtml.js';
 import { Window } from 'happy-dom';
 import { VtopParsedExamRow, VtopParserResult } from './vtopTypes.js';
 import type { TimetableRegistration } from '../types.js';

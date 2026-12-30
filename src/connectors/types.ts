@@ -18,6 +18,7 @@ export type ConnectorErrorCode =
 export type SourceConnectionMethod =
   | 'attended_session'
   | 'moodle_api'
+  | 'companion'
   | 'unconfigured';
 
 export type ConnectorDataSourceStatus =

@@ -1,5 +1,5 @@
 import { Window } from 'happy-dom';
-import { MoodleError } from './moodleClient.js';
+import { MoodleError } from './moodleError.js';
 
 // Treat portal markup as data only. Never run scripts or load subresources.
 function documentOf(html: string) {

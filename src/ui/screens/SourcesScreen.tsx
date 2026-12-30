@@ -10,6 +10,7 @@ import {
 import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
 import { PasswordInput } from '../components/PasswordInput.js';
+import { ConnectPanel } from '../components/ConnectPanel.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 import { formatIstTime, formatIstDateTime } from '../format.js';
 import '../components/ui.css';
@@ -24,7 +25,7 @@ const INTERNAL_PORTAL_DIAGNOSTICS = /VTOP account discovery is required|Some cou
 
 function renderPortalNote(label: string, report?: import('../types.js').SourceStatusReport) {
   if (report?.status === 'auth_required') {
-    return <p role="status" className="workspace-note">We do this for your safety — just enter the CAPTCHA to refresh.</p>;
+    return <p role="status" className="workspace-note">Signed out. Sign in again to get new updates.</p>;
   }
   const msg = report?.lastErrorMessage;
   if (!msg || INTERNAL_PORTAL_DIAGNOSTICS.test(msg)) return null;
@@ -32,7 +33,7 @@ function renderPortalNote(label: string, report?: import('../types.js').SourceSt
 }
 
 function sourceLabel(report?: import('../types.js').SourceStatusReport) {
-  if (report?.status === 'auth_required') return 'Safety check';
+  if (report?.status === 'auth_required') return 'Signed out';
   if (report?.lastErrorCode === 'SESSION_UNVERIFIED') return 'Session unverified';
   if (report?.lastErrorCode === 'RATE_LIMITED') return 'Rate limited';
   if (report?.lastErrorCode === 'ACCESS_DENIED') return 'Access denied';
@@ -108,10 +109,10 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
   const connectLms=async(event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();if(lmsBusy)return;
     const form=event.currentTarget;
-    const password=String(new FormData(form).get('password')||'');
+    const password=String(new FormData(form).get('password')||''),username=String(new FormData(form).get('username')||'');
     setLmsBusy(true);setLmsMessage('');
     try{
-      const response=await fetch('/api/sources/lms/connect',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({password})});
+      const response=await fetch('/api/sources/lms/connect',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({...(currentUser?.workspace ? {username} : {}),password})});
       const result=await response.json().catch(()=>null);
       if(!response.ok||!result?.success){setLmsMessage(result?.message||'LMS connection failed.');return;}
       form.reset();setLmsLogin(false);await refreshData();
@@ -122,10 +123,10 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
   const connectVitol=async(event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();if(vitolBusy)return;
     const form=event.currentTarget;
-    const password=String(new FormData(form).get('password')||'');
+    const password=String(new FormData(form).get('password')||''),username=String(new FormData(form).get('username')||'');
     setVitolBusy(true);setVitolMessage('');
     try{
-      const response=await fetch('/api/sources/vitol/connect',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({site:vitolSite,password})});
+      const response=await fetch('/api/sources/vitol/connect',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({site:vitolSite,...(currentUser?.workspace ? {username} : {}),password})});
       const result=await response.json().catch(()=>null);
       if(!response.ok||!result?.success){setVitolMessage(result?.message||'VITOL connection failed.');return;}
       form.reset();setVitolLogin(false);await refreshData();
@@ -147,7 +148,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
     if(sourceKey !== 'vtop' && status === 'degraded' && sourceReports[sourceKey]?.isConfigured && sourceReports[sourceKey]?.lastErrorMessage?.startsWith('Connected; partial sync:')) return <span className="vx-badge vx-tone-warn">PARTIAL SYNC</span>;
     const label = {
       live_synced:'LIVE SYNCED', connected:'READY TO SYNC', unconfigured:'NOT CONNECTED',
-      auth_required:'SAFETY CHECK', degraded:'NEEDS ATTENTION',
+      auth_required:'SIGNED OUT', degraded:'NEEDS ATTENTION',
     }[status];
     const tone = {
       live_synced:'ok', connected:'info', unconfigured:'neutral', auth_required:'warn', degraded:'bad',
@@ -175,10 +176,10 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </Button>
       </div>
 
-      {/* Security Architecture Callout */}
+      <ConnectPanel/>
       <div className="workspace-source-guidance">
         <Lock size={17} aria-hidden="true"/>
-        <p>CATlas uses the LMS and VITOL links and credentials published in your VTOP account. If multiple VITOL accounts are listed, select the appropriate account below.</p>
+        <p>No laptop? Connect a portal directly below. LMS and VITOL work on their own, without VTOP. CATlas keeps an encrypted portal session, never your password.</p>
       </div>
 
       {dailySync?.available && <section className="workspace-panel" aria-labelledby="daily-sync-title">
@@ -241,7 +242,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </div>
 
         {!vtopSyncActive && (needsVtopReconnect ? <p role="status" className="workspace-note">
-          We do this for your safety — just enter the CAPTCHA to update your exams. Your saved exams are still available.
+          VTOP signed you out. Sign in again for new updates. Your saved exams are still available.
         </p> : sourceReports.vtop?.lastErrorMessage && <p role="status" className="workspace-note">{sourceReports.vtop.lastErrorMessage}</p>)}
         {retryHint(sourceReports.vtop) && <p role="status" className="workspace-note">{retryHint(sourceReports.vtop)}</p>}
         {sourceReports.vtop?.registrationVerified && (
@@ -268,10 +269,10 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
             disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null}
             onClick={canSyncVtop ? ()=>void syncSource('vtop') : ()=>onOpenVtop()}
           >
-            {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Enter CAPTCHA' : 'Connect VTOP'}
+            {vtopSyncActive ? vtopSyncLabel : canSyncVtop ? 'Sync VTOP' : needsVtopReconnect ? 'Sign in to VTOP' : 'Connect VTOP'}
           </Button>
           {canSyncVtop && sourceReports.vtop?.lastErrorCode === 'SESSION_UNVERIFIED' &&
-            <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop()}>Enter CAPTCHA</Button>}
+            <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop()}>Sign in to VTOP</Button>}
           <Button
             size="sm"
             variant="ghost"
@@ -335,7 +336,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={() => syncSource('lms')}>
             Sync LMS Deadlines
           </Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>{needsVtopReconnect || sourceReports.lms?.status === 'auth_required' ? 'Enter CAPTCHA via VTOP' : 'Reconnect through VTOP'}</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>{needsVtopReconnect || sourceReports.lms?.status === 'auth_required' ? 'Sign in through VTOP' : 'Reconnect through VTOP'}</Button>
           <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || lmsBusy || disconnecting !== null} onClick={()=>{setLmsMessage('');setLmsLogin(true);}}>Connect LMS directly</Button>
           <Button size="sm" variant="ghost" isLoading={disconnecting === 'lms'} disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>void handleDisconnect('lms')}>Disconnect LMS</Button>
         </div>
@@ -391,7 +392,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
           <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={() => syncSource('vitol')}>
             Sync VITOL Quizzes
           </Button>
-          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>{needsVtopReconnect || sourceReports.vitol?.status === 'auth_required' ? 'Enter CAPTCHA via VTOP' : 'Reconnect through VTOP'}</Button>
+          <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>onOpenVtop(true)}>{needsVtopReconnect || sourceReports.vitol?.status === 'auth_required' ? 'Sign in through VTOP' : 'Reconnect through VTOP'}</Button>
           <Button size="sm" variant="outline" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy || !canSyncVtop || disconnecting !== null} onClick={()=>void loadPublishedAccounts()}>Choose VTOP-published account</Button>
           <Button size="sm" variant="ghost" disabled={isOffline || !!syncJob || syncInProgress || vitolBusy || disconnecting !== null} onClick={()=>{setVitolMessage('');setVitolLogin(true);}}>Connect VITOL directly</Button>
           <Button size="sm" variant="ghost" isLoading={disconnecting === 'vitol'} disabled={isOffline || !!syncJob || syncInProgress || disconnecting !== null} onClick={()=>void handleDisconnect('vitol')}>Disconnect VITOL</Button>
@@ -415,7 +416,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       <Modal isOpen={lmsLogin} onClose={()=>{setLmsLogin(false);setLmsMessage('');}} closeDisabled={lmsBusy} title="Connect LMS" maxWidth="md">
         <form onSubmit={connectLms} className="space-y-4">
           <p className="workspace-note">Use your own LMS account if you changed your Moodle password from VTOP’s default credentials. CATlas retains the session, not your password.</p>
-          <label className="block text-sm">VTOP username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
+          <label className="block text-sm">Username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" name="username" {...(currentUser?.workspace ? {defaultValue:currentUser.portalId ?? '',required:true,maxLength:80,autoCapitalize:'none',spellCheck:false} : {value:currentUser?.studentId||'',readOnly:true})} autoComplete="username"/></label>
           <label className="block text-sm">LMS portal<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value="lms.vit.ac.in" readOnly/></label>
           <div className="text-sm"><label htmlFor="sources-lms-password" className="block">LMS password</label><PasswordInput id="sources-lms-password" name="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></div>
           {lmsMessage&&<p role="alert">{lmsMessage}</p>}
@@ -425,8 +426,8 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       {!lmsLogin&&lmsMessage&&<p role="status" className="workspace-note">{lmsMessage}</p>}
       <Modal isOpen={vitolLogin} onClose={()=>{setVitolLogin(false);setVitolMessage('');}} closeDisabled={vitolBusy} title="Connect VITOL" maxWidth="md">
         <form onSubmit={connectVitol} className="space-y-4">
-          <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password. Quiz imports still require your verified VTOP timetable.</p>
-          <label className="block text-sm">VTOP username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={currentUser?.studentId||''} readOnly autoComplete="username"/></label>
+          <p className="workspace-note">Use your own VITOL account. CATlas retains the session, not your password.</p>
+          <label className="block text-sm">Username<input className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" name="username" {...(currentUser?.workspace ? {defaultValue:currentUser.portalId ?? '',required:true,maxLength:80,autoCapitalize:'none',spellCheck:false} : {value:currentUser?.studentId||'',readOnly:true})} autoComplete="username"/></label>
           <label className="block text-sm">VITOL portal<select className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]" value={vitolSite} onChange={event=>setVitolSite(event.target.value)}><option value="vitolcc">vitolcc.vit.ac.in</option><option value="vitolcc1">vitolcc1.vit.ac.in</option><option value="vitolcc2">vitolcc2.vit.ac.in</option></select></label>
           <div className="text-sm"><label htmlFor="sources-vitol-password" className="block">VITOL password</label><PasswordInput id="sources-vitol-password" name="password" required autoComplete="current-password" className="block w-full mt-1 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)]"/></div>
           {vitolMessage&&<p role="alert">{vitolMessage}</p>}

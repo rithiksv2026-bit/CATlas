@@ -1,32 +1,42 @@
-import React from 'react';
-import {ArrowRight, Bell, BookOpen, CalendarDays, GraduationCap, Lock, WifiOff} from 'lucide-react';
+import React, {useState} from 'react';
+import {ArrowRight} from 'lucide-react';
 import {Button} from '../components/Button.js';
+import {connectInstalled} from '../connect.js';
 
-export function LandingScreen({onOpenLogin,installButton}:{onOpenLogin:()=>void;installButton?:React.ReactNode}) {
-  return <>
-    <section className="workspace-landing-hero">
-      <div className="workspace-landing-intro">
-        <p className="workspace-kicker">VIT Chennai</p>
-        <h1>Know what’s next.</h1>
-        <p className="workspace-landing-copy">See your exam schedule, assignment deadlines and quiz windows in a single calendar.</p>
-        {new URLSearchParams(window.location.search).has('join') && <p className="workspace-note">Sign in to join the class group from your invite.</p>}
-        <div className="workspace-landing-actions">
-          <Button className="workspace-connect-button" size="md" variant="primary" onClick={onOpenLogin} rightIcon={<ArrowRight size={17} aria-hidden="true"/>}>Sign in with VTOP</Button>
-          {installButton}
-        </div>
-        <p className="workspace-privacy"><Lock size={14} aria-hidden="true"/> One sign-in for VTOP, LMS and VITOL.</p>
+const route = [
+  {line: 'vitol', when: 'Tomorrow, 9:00 pm', title: 'Week 6 quiz closes', detail: 'India Studies'},
+  {line: 'lms', when: 'Friday, 11:59 pm', title: 'Digital Assignment 2 is due', detail: 'Operating Systems'},
+  {line: 'vtop', when: 'Monday, 9:30 am', title: 'CAT 1 starts', detail: 'AB1 204, seat 41'},
+] as const;
+
+export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}: {
+  onOpenLogin: () => void; onStart: () => Promise<void>; onLinkCode: () => void; installButton?: React.ReactNode;
+}) {
+  const [starting, setStarting] = useState(false);
+  const invited = new URLSearchParams(window.location.search).has('join');
+  const start = async () => { setStarting(true); try { await onStart(); } finally { setStarting(false); } };
+  return <div className="landing">
+    <section className="landing-lead">
+      <h1>Every exam and deadline, on one line.</h1>
+      <p>CATlas reads VTOP, LMS and VITOL and puts what is next in order: the date, the room, the seat. For VIT Chennai students.</p>
+      {invited && <p className="workspace-note">Connect first, then CATlas opens the class group from your invite.</p>}
+      <div className="landing-actions">
+        <Button size="lg" isLoading={starting} disabled={starting} onClick={() => void start()} rightIcon={<ArrowRight size={18} aria-hidden="true"/>}>{connectInstalled() ? 'Connect with the extension' : 'Get started'}</Button>
+        <Button size="lg" variant="outline" onClick={onOpenLogin}>Sign in with VTOP</Button>
       </div>
-      <div className="catlas-landing-preview" aria-hidden="true"><div className="catlas-preview-shell"><div className="catlas-preview-label"><img src="/icons/catlas-atlas-192.png" alt="" width="24" height="24" style={{borderRadius:6}}/> CATlas <span>YOUR SEMESTER</span></div><h2>Everything in sight.</h2><div className="catlas-preview-card"><span className="workspace-icon is-vtop"><CalendarDays size={22}/></span><div><strong>Exams & seating</strong><p>Dates, times, venues and seats</p></div></div><div className="catlas-preview-card"><span className="workspace-icon is-lms"><BookOpen size={22}/></span><div><strong>Assignments</strong><p>Track upcoming due dates</p></div></div><div className="catlas-preview-card"><span className="workspace-icon is-vitol"><GraduationCap size={22}/></span><div><strong>Quizzes</strong><p>Track active quiz windows</p></div></div></div></div>
+      <p className="landing-links">
+        <button type="button" className="workspace-text-link" onClick={onLinkCode}>I have a code from my laptop</button>
+        {installButton}
+      </p>
     </section>
-    <ul className="workspace-landing-sources">
-        {[
-          {Icon:CalendarDays,label:'8 Academic Calendars',detail:'Track instructional days, holidays & exams',tone:'is-vtop'},
-          {Icon:WifiOff,label:'Offline Ready',detail:'Saved schedule stays available anywhere',tone:'is-lms'},
-          {Icon:Bell,label:'Exam Reminders',detail:'24-hour notifications before every exam',tone:'is-vitol'},
-        ].map(({Icon,label,detail,tone})=><li key={label}>
-          <span className={`workspace-icon ${tone}`}><Icon size={22} aria-hidden="true"/></span>
-          <div><strong>{label}</strong><p>{detail}</p></div>
-        </li>)}
-    </ul>
-  </>;
+    <ol className="landing-map" aria-label="Example of a week in CATlas">
+      {route.map(({line, when, title, detail}) => <li key={title} data-line={line}><i aria-hidden="true"/><span>{when}</span><strong>{title}</strong><small>{detail}</small></li>)}
+      <li className="landing-you"><img src="/icons/catlas-atlas-192.png" width="40" height="40" alt=""/><strong>Your semester</strong></li>
+    </ol>
+    <section className="landing-facts" aria-label="How CATlas works">
+      <div data-line="vtop"><h2>You sign in on VIT's page</h2><p>The laptop extension works with VTOP's reCAPTCHA because you complete it yourself, on the real page.</p></div>
+      <div data-line="lms"><h2>Each portal stands alone</h2><p>If VTOP is down, LMS and VITOL still update, and your saved schedule stays readable offline.</p></div>
+      <div data-line="vitol"><h2>Your phone gets the same map</h2><p>Scan one code on your laptop. Reminders arrive before exams, assignments and quiz closings.</p></div>
+    </section>
+  </div>;
 }

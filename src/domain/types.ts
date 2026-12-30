@@ -125,6 +125,8 @@ export interface CanonicalEvent {
   classId: string;
   slot?: string;
   semesterVerification?: 'verified' | 'unverified';
+  /** Read by the browser extension from the student's own signed-in page. */
+  via?: 'companion';
   /** Positive evidence from the student's authenticated portal, separate from VTOP mapping. */
   personalCalendarVerified?: boolean;
   /** Day published in a personal calendar when no opening/closing time was confirmed. */

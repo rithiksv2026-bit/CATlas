@@ -1,0 +1,13 @@
+:root{--bg:#eef3f3;--card:#fff;--ink:#12282d;--ink-2:#4b6166;--line:#cfdadb;--brand:#0c5f52;--on:#fff;--vtop:#c8321f;--lms:#1c67c4;--vitol:#d18a00;--bad:#b3261e;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1f23;--card:#172b30;--ink:#e9f2f1;--ink-2:#a3b8ba;--line:#2c444a;--brand:#5fd0b8;--on:#08201c;--vtop:#ff7a66;--lms:#74b0ff;--vitol:#f3bb45;--bad:#ff9d94}}
+*{box-sizing:border-box}body{width:320px;margin:0;padding:16px;background:var(--bg);color:var(--ink);font:14px/1.45 Overpass,"Segoe UI",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:10px;margin-bottom:14px}h1{font-size:16px;margin:0}
+ul{list-style:none;margin:0 0 14px;padding:4px 14px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+li{position:relative;padding:10px 0 10px 24px}li::before{content:"";position:absolute;left:4px;top:0;bottom:0;width:4px;background:var(--tone)}li::after{content:"";position:absolute;left:-1px;top:14px;width:8px;height:8px;border:3px solid var(--tone);background:var(--card);border-radius:50%}
+li:first-child::before{top:18px}li:last-child::before{bottom:calc(100% - 18px)}
+li strong{display:block}li span{color:var(--ink-2);font-size:13px}li[data-state=failed] span,li[data-state=signed_out] span{color:var(--bad)}
+button{font:inherit;cursor:pointer}.primary{width:100%;min-height:42px;border:0;border-radius:8px;background:var(--brand);color:var(--on);font-weight:700}.primary:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+footer{display:flex;justify-content:space-between;align-items:center;margin-top:12px}footer button{border:0;background:none;color:var(--ink-2);padding:4px;text-decoration:underline}a{color:var(--brand);font-weight:700}
+details{margin:12px 0}summary{cursor:pointer}label{display:block;margin:8px 0 4px;color:var(--ink-2)}form div{display:flex;gap:8px}input{flex:1;min-width:0;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:600 14px ui-monospace,monospace;text-transform:uppercase}form button{border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;padding:0 14px}
+.note,#hint{color:var(--ink-2);font-size:12.5px}#hint:empty,#pair-error:empty{display:none}#pair-error{color:var(--bad)}[hidden]{display:none!important}

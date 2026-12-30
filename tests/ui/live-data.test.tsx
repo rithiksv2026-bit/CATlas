@@ -3,7 +3,7 @@ import React from 'react';
 import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
 import {act,render,screen,fireEvent,cleanup,waitFor,within} from '@testing-library/react';
 import {CalendarScreen} from '../../src/ui/screens/CalendarScreen.js';
-import {DashboardScreen} from '../../src/ui/screens/DashboardScreen.js';
+import {DashboardScreen,ExamsScreen} from '../../src/ui/screens/DashboardScreen.js';
 import {UpdatesScreen} from '../../src/ui/screens/UpdatesScreen.js';
 import {PortalWork} from '../../src/ui/screens/PortalWork.js';
 import {RoomsScreen} from '../../src/ui/screens/RoomsScreen.js';
@@ -60,7 +60,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
         expect(get).toHaveBeenLastCalledWith({password:true,mediation:'required'});
         expect(login).toHaveBeenCalledTimes(attempt-1);
         fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'SIM123'}});
-        fireEvent.click(screen.getByRole('button',{name:'Verify CAPTCHA'}));
+        fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
         await waitFor(()=>expect(login).toHaveBeenCalledTimes(attempt));
         if (attempt===1) {
           await screen.findByText('Sign-in failed');
@@ -102,8 +102,8 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     render(<CalendarScreen onReconnectVtop={reconnect}/>);
     const status = screen.getByText('VTOP exams').closest('[role=status]');
     expect(status?.querySelector('time')?.getAttribute('datetime')).toBe(lastSuccessfulSyncAt);
-    expect(screen.getByText(/We do this for your safety — just enter the CAPTCHA to refresh\./)).toBeDefined();
-    fireEvent.click(screen.getByRole('button',{name:'Enter CAPTCHA'}));
+    expect(screen.getByText(/VTOP signed you out\. Sign in again for calendar updates\./)).toBeDefined();
+    fireEvent.click(screen.getByRole('button',{name:'Sign in to VTOP'}));
     expect(reconnect).toHaveBeenCalledOnce();
     expect(state.mockApp.navigateTo).not.toHaveBeenCalled();
   });
@@ -111,7 +111,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
   it('shows reassuring CAPTCHA copy on the calendar when lastErrorCode is AUTH_EXPIRED or SESSION_UNVERIFIED',()=>{
     state.mockApp.sourceReports.vtop = {status:'degraded',isConfigured:true,lastErrorCode:'SESSION_UNVERIFIED',lastErrorMessage:'Session unverified'};
     render(<CalendarScreen onReconnectVtop={vi.fn()}/>);
-    expect(screen.getByText(/We do this for your safety — just enter the CAPTCHA to refresh\./)).toBeDefined();
+    expect(screen.getByText(/VTOP signed you out\. Sign in again for calendar updates\./)).toBeDefined();
     expect(screen.queryByText(/Latest sync failed\./)).toBeNull();
   });
 
@@ -143,7 +143,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     state.mockApp.sourceReports.vtop={semesterId:'CH20262701',semesters:[{id:'CH20262701',label:'Fall Semester 2026–27'}]};
     state.mockApp.sourceReports.lms={status:'live_synced',matchedCourses:[{courseCode:'TEST1001',courseTitle:'Synthetic Course',faculty:'Iris Example',classId:'CH0001',url:'https://lms.vit.ac.in/course/view.php?id=7'}]};
     state.mockApp.sourceReports.vitol={matchedCourses:[]};
-    render(<DashboardScreen/>);
+    render(<><PortalWork source="lms"/><PortalWork source="vitol"/></>);
     const lms=screen.getByRole('region',{name:'LMS assignments'});
     const vitol=screen.getByRole('region',{name:'VITOL quizzes'});
     expect(lms.querySelector('a')?.href).toBe('https://lms.vit.ac.in/course/view.php?id=7');
@@ -156,7 +156,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     state.mockApp.events=[];
     state.mockApp.sourceReports.lms={status:'live_synced',courseAvailability:'empty',matchedCourses:[]};
     state.mockApp.sourceReports.vitol={status:'live_synced',courseAvailability:'empty',matchedCourses:[]};
-    render(<DashboardScreen/>);
+    render(<><PortalWork source="lms"/><PortalWork source="vitol"/></>);
     expect(screen.getByRole('region',{name:'LMS assignments'}).textContent).toContain('There are no assignments yet.');
     expect(screen.getByRole('region',{name:'VITOL quizzes'}).textContent).toContain('There are no quizzes yet.');
   });
@@ -232,7 +232,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Sync VTOP',exact:true}));
     expect(state.mockApp.syncSource).toHaveBeenCalledWith('vtop');
     expect(reconnect).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button',{name:'Enter CAPTCHA',exact:true}));
+    fireEvent.click(screen.getByRole('button',{name:'Sign in to VTOP',exact:true}));
     expect(reconnect).toHaveBeenCalledOnce();
   });
   it('shows the current portal failure even when published credentials were verified earlier',()=>{
@@ -246,18 +246,18 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     state.mockApp.syncSource=vi.fn();
     const openVtop=vi.fn();
     const view=render(<SourcesScreen onOpenVtop={openVtop}/>);
-    expect(screen.getByText('SAFETY CHECK')).toBeDefined();
-    expect(screen.getByText('Safety check')).toBeDefined();
-    expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to update your exams. Your saved exams are still available.')).toBeDefined();
-    expect(screen.getAllByRole('button',{name:'Enter CAPTCHA via VTOP',exact:true})).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button',{name:'Enter CAPTCHA',exact:true}));
+    expect(screen.getByText('SIGNED OUT')).toBeDefined();
+    expect(screen.getByText('Signed out')).toBeDefined();
+    expect(screen.getByText('VTOP signed you out. Sign in again for new updates. Your saved exams are still available.')).toBeDefined();
+    expect(screen.getAllByRole('button',{name:'Sign in through VTOP',exact:true})).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button',{name:'Sign in to VTOP',exact:true}));
     expect(openVtop).toHaveBeenCalledOnce();
     expect(state.mockApp.syncSource).not.toHaveBeenCalled();
     expect(screen.queryByRole('button',{name:'Sync VTOP',exact:true})).toBeNull();
     expect((screen.getByRole('combobox',{name:'Academic semester'}) as HTMLSelectElement).disabled).toBe(true);
     state.mockApp.sourceReports.vtop={status:'connected',isConfigured:true};
     view.rerender(<SourcesScreen onOpenVtop={openVtop}/>);
-    expect(screen.queryByRole('button',{name:/^(Enter CAPTCHA|(Re)?connect VTOP)$/i})).toBeNull();
+    expect(screen.queryByRole('button',{name:/^(Sign in to VTOP|(Re)?connect VTOP)$/i})).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'Sync VTOP',exact:true}));
     expect(state.mockApp.syncSource).toHaveBeenCalledExactlyOnceWith('vtop');
     expect(openVtop).toHaveBeenCalledOnce();
@@ -278,8 +278,11 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
   });
   it('renders VITOL records in the dashboard without inventing an opening time',()=>{
     state.mockApp.events=[{...exam('quiz'),origin:'vitol',kind:'quiz',title:'Fictional quiz closes',dueAt:'2026-12-12T10:00:00Z'}];
-    render(<DashboardScreen/>);expect(screen.getByRole('region',{name:'VITOL quizzes'}).querySelectorAll('[data-event-id]').length).toBe(1);
-    expect(screen.getByRole('region',{name:'VITOL quizzes'}).textContent).toContain('Fictional quiz closes');
+    render(<DashboardScreen/>);
+    const ahead=screen.getByRole('region',{name:'What is ahead'});
+    expect(ahead.textContent).toContain('Fictional quiz closes');
+    expect(ahead.textContent).toContain('3:30 pm');
+    expect(ahead.textContent).not.toContain('Opens');
   });
   it('opens the exact VITOL quiz from Quizzes, Calendar, and Updates', () => {
     const url = 'https://vitolcc1.vit.ac.in/mod/quiz/view.php?id=31';
@@ -347,7 +350,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
   });
   it('puts finished exams in a separate past section rather than the upcoming list',()=>{
     state.mockApp.events=[exam('past','2026-11-20'),exam('future','2026-11-25')];
-    render(<DashboardScreen/>);
+    render(<ExamsScreen/>);
     const pastSection=screen.getByRole('region',{name:'Recent past exams'});
     expect(pastSection.querySelector('[data-event-id="past"]')).not.toBeNull();
     expect(pastSection.querySelector('[data-event-id="future"]')).toBeNull();
@@ -359,7 +362,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       {...exam('stale-past','2026-10-20'),kind:'fat',title:'Synthetic FAT'},
       exam('future','2026-11-25'),
     ];
-    render(<DashboardScreen/>);
+    render(<ExamsScreen/>);
     const pastSection=screen.getByRole('region',{name:'Recent past exams'});
     expect(within(pastSection).getByText('Exams from the past month are shown.')).toBeDefined();
     expect(pastSection.querySelector('[data-event-id="recent-boundary"]')).not.toBeNull();
@@ -411,14 +414,15 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       const official=await screen.findByRole('link',{name:'Open official VTOP',exact:true});
       expect(official.getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
-      expect(screen.getByText('For your safety, VTOP requested a quick CAPTCHA check — just enter the CAPTCHA to continue.')).toBeDefined();
+      expect(screen.getByText('VTOP is asking for reCAPTCHA right now.')).toBeDefined();
+      expect(screen.getByRole('button',{name:'See other ways to connect'})).toBeDefined();
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.queryByLabelText('Password')).toBeNull();
       expect(fetchCaptcha).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole('button',{name:'Enter CAPTCHA'}));
+      fireEvent.click(screen.getByRole('button',{name:'Try VTOP again'}));
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
-      expect(screen.getByRole('dialog',{name:'Sign in to CATlas'})).toBeDefined();
-      expect(screen.queryByText(/VTOP requested a quick CAPTCHA check/)).toBeNull();
+      expect(screen.getByRole('dialog',{name:'Sign in with VTOP'})).toBeDefined();
+      expect(screen.queryByText(/VTOP is asking for reCAPTCHA/)).toBeNull();
       fireEvent.change(screen.getByLabelText('VTOP username'),{target:{value:'SYNTHETIC'}});
       fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
@@ -588,7 +592,7 @@ describe('React authentication state',()=>{
       fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
       fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
-      await screen.findByRole('heading',{name:startPage==='/'?'Your academic dashboard':'November 2026',level:1});
+      await screen.findByRole('heading',{name:startPage==='/'?/^(?:Your map starts here|Nothing due ahead)$/:'November 2026',level:1});
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(window.location.pathname).toBe(startPage==='/'?'/dashboard':'/calendar');
     } finally {
@@ -626,10 +630,10 @@ describe('React authentication state',()=>{
       render(<AppProvider><App/></AppProvider>);
       if (queued) {
         fireEvent.click(await screen.findByRole('button',{name:'Sync',exact:true}));
-        await screen.findByRole('dialog',{name:'Sign in to CATlas'});
+        await screen.findByRole('dialog',{name:'Sign in with VTOP'});
       } else {
         const vtopSection = await screen.findByRole('region',{name:'VTOP source'});
-        fireEvent.click(within(vtopSection).getByRole('button',{name:'Enter CAPTCHA',exact:true}));
+        fireEvent.click(within(vtopSection).getByRole('button',{name:'Sign in to VTOP',exact:true}));
       }
       await screen.findByRole('img',{name:'VTOP CAPTCHA'});
       fireEvent.change(screen.getByLabelText('VTOP username'),{target:{value:'SYNTHETIC'}});
@@ -638,7 +642,7 @@ describe('React authentication state',()=>{
       fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
       const action=await screen.findByRole('button',{name:queued?'VTOP sync queued':'Sync VTOP',exact:true});
       expect((action as HTMLButtonElement).disabled).toBe(queued);
-      expect(screen.queryByRole('button',{name:/^(Enter CAPTCHA|(Re)?connect VTOP)$/i})).toBeNull();
+      expect(screen.queryByRole('button',{name:/^(Sign in to VTOP|(Re)?connect VTOP)$/i})).toBeNull();
       expect(screen.queryByRole('dialog',{name:'Connect Official VTOP Portal'})).toBeNull();
       await act(async()=>finishRefresh(Response.json({...emptyWorkspace,syncJob:queued?job:undefined})));
     } finally {
@@ -656,10 +660,10 @@ describe('React authentication state',()=>{
         statusReports:{vtop:{status:'auth_required',isConfigured:false}},
       })));
       render(<AppProvider><App/></AppProvider>);
-      await screen.findByRole('heading',{name:'Your academic dashboard',exact:true});
-      expect(screen.getByText('Quick safety check')).toBeDefined();
-      expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to continue. Your saved exams and coursework are still available.')).toBeDefined();
-      expect(screen.getAllByRole('button',{name:'Enter CAPTCHA',exact:true})).toHaveLength(2);
+      await screen.findByRole('heading',{name:/^(?:Your map starts here|Nothing due ahead)$/,exact:true});
+      expect(screen.getByText('VTOP signed you out')).toBeDefined();
+      expect(screen.getByText('Sign in again to get new exam updates. Your saved exams and coursework are still here.')).toBeDefined();
+      expect(screen.getAllByRole('button',{name:'Sign in to VTOP',exact:true})).toHaveLength(1);
       expect(screen.getByRole('button',{name:'Sync',exact:true})).toBeDefined();
       expect(screen.queryByRole('button',{name:'Sign in with VTOP'})).toBeNull();
       expect(window.location.pathname).toBe('/dashboard');
@@ -675,7 +679,7 @@ describe('React authentication state',()=>{
         ok:true,status:200,json:async()=>emptyWorkspace,
       })));
       render(<AppProvider><App/></AppProvider>);
-      await screen.findByRole('heading',{name:'Your academic dashboard'});
+      await screen.findByRole('heading',{name:/^(?:Your map starts here|Nothing due ahead)$/});
       expect(screen.queryByRole('heading',{name:'Sync your university data'})).toBeNull();
       fireEvent.click(screen.getByRole('button',{name:'Help',exact:true}));
       fireEvent.click(screen.getByRole('button',{name:'Start tutorial'}));
@@ -813,7 +817,7 @@ describe('React authentication state',()=>{
         message: 'VTOP requires sign-in.',
       },
       status: 502,
-      expectedToast: 'We do this for your safety — just enter the CAPTCHA to sync.',
+      expectedToast: 'VTOP needs you to sign in again before it can sync.',
       expectedTone: 'info',
       expectedCaptchaPrompts: 1,
     },
@@ -852,7 +856,7 @@ describe('React authentication state',()=>{
   it('shows reassuring CAPTCHA message in PortalWork when VTOP requires auth', () => {
     state.mockApp.sourceReports = { vtop: { status: 'auth_required' }, lms: { isConfigured: false } };
     render(<PortalWork source="lms" />);
-    expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to refresh.')).toBeDefined();
+    expect(screen.getByText('This portal signed you out. Connect it again in Sources for new updates.')).toBeDefined();
   });
 
   it('hides diagnostic lastErrorMessage strings in PortalWork and distinguishes incomplete syncs', () => {
@@ -929,7 +933,7 @@ describe('React authentication state',()=>{
 
     const vitolRow = dialog.querySelector('.sync-status-row[data-source="vitol"]') as HTMLElement;
     expect(within(vitolRow).getByText('No quizzes')).toBeDefined();
-    expect(within(vitolRow).getByText('Safety check')).toBeDefined();
+    expect(within(vitolRow).getByText('Signed out')).toBeDefined();
   });
 
   it.each([
@@ -1111,12 +1115,12 @@ describe('React authentication state',()=>{
       render(<AppProvider><App /></AppProvider>);
       fireEvent.click(await screen.findByRole('button', { name: 'Sync', exact: true }));
       fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }));
-      await screen.findByRole('dialog', { name: 'Safety check — Enter CAPTCHA' });
+      await screen.findByRole('dialog', { name: 'Sign in to VTOP again' });
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       fireEvent.change(screen.getByLabelText('VTOP username'), { target: { value: 'SYNTHETIC' } });
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'), { target: { value: 'FIXTURE' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Verify CAPTCHA' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
       await screen.findByText('Synced.');
       expect(syncBodies).toEqual([{ source: 'all' }, { source: 'all' }]);
     } finally {
@@ -1194,10 +1198,9 @@ describe('React authentication state',()=>{
       vitol: { status: 'auth_required', lastSuccessfulSyncAt },
     };
     render(<DashboardScreen onOpenVtop={vi.fn()} />);
-    expect(screen.getByText('There are no exams, Yay!')).toBeDefined();
-    expect(screen.getByText('No upcoming exams in your saved schedule.')).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Enter CAPTCHA' })).toBeDefined();
-    expect(screen.getByText('No upcoming deadlines in your synced data.')).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Nothing due ahead' })).toBeDefined();
+    expect(screen.getByText(/No upcoming exams, assignments or quizzes in your synced portals/)).toBeDefined();
+    expect(screen.getAllByText('Signed out. Showing saved data')).toHaveLength(3);
   });
 
   it('auto-loads ALL when empty and switches between General-category tracks via dropdown', async () => {

@@ -109,7 +109,7 @@ describe('IntroOverlay Component', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
 
     expect(screen.queryByRole('dialog', { name: 'Welcome to CATlas' })).toBeNull();
-    expect(await screen.findByRole('heading', { name: 'Your academic dashboard' })).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'Your map starts here' })).toBeDefined();
   });
 
   it('shows minimal theme-aware loading container without .catlas-boot if intro is dismissed while still loading', () => {

@@ -275,14 +275,14 @@ describe('UI Components Unit Tests', () => {
 
       const view = render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
-      expect(screen.getByRole('heading', { name: 'Safety check — Enter CAPTCHA' })).toBeDefined();
-      expect(screen.getByText('Quick safety check')).toBeDefined();
-      expect(screen.getByText('We do this for your safety — just enter the CAPTCHA to continue.')).toBeDefined();
-      expect(screen.getByRole('button', { name: 'Verify CAPTCHA' })).toBeDefined();
+      expect(screen.getByRole('heading', { name: 'Sign in to VTOP again' })).toBeDefined();
+      expect(screen.getByText('VTOP sign-in')).toBeDefined();
+      expect(screen.getByText('VTOP ends sessions after a while. Enter your password and the CAPTCHA to get new updates.')).toBeDefined();
+      expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
 
       appState.mockApp.currentUser = { studentId: '21BCE1000', vtopConnected: false };
       view.rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
-      expect(screen.getByRole('heading', { name: 'Sign in to CATlas' })).toBeDefined();
+      expect(screen.getByRole('heading', { name: 'Sign in with VTOP' })).toBeDefined();
       expect(screen.getByText('VTOP sign-in')).toBeDefined();
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
     });

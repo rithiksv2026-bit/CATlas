@@ -19,7 +19,7 @@ type SyncSource = typeof options[number]['id'];
 type PortalSource = 'vtop' | 'lms' | 'vitol';
 
 function syncStatusPill(id: PortalSource, report?: SourceStatusReport, vtopConnected?: boolean) {
-  if (report?.status === 'auth_required') return { label: 'Safety check', tone: 'warn' as const };
+  if (report?.status === 'auth_required') return { label: 'Signed out', tone: 'warn' as const };
   if (report?.status === 'degraded') return { label: 'Note', tone: 'warn' as const };
   if (report?.status === 'live_synced' || report?.status === 'connected' || (id === 'vtop' && !report && vtopConnected)) {
     return { label: 'Synced', tone: 'ok' as const };
@@ -39,7 +39,9 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
   const vtop = sourceReports.vtop;
   const needsReconnect = vtop?.status === 'auth_required';
   const needsConnection = vtop?.status === 'unconfigured' || !(vtop?.isConfigured ?? currentUser?.vtopConnected);
+  // Without VTOP, the picker still offers the portals that are connected.
   const needsSignIn = needsReconnect || needsConnection;
+  const anyOther = Boolean(sourceReports.lms?.isConfigured || sourceReports.vitol?.isConfigured || currentUser?.workspace);
   const sync=async(source:SyncSource)=>{
     if(busy || syncJob || isOffline || syncInProgress)return;
     setBusy(source);
@@ -84,7 +86,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
   });
 
   return <>
-    <Button size="sm" variant="primary" className="workspace-sync-button" disabled={isOffline || syncInProgress || !!syncJob} leftIcon={<RefreshCw className={syncInProgress || syncJob?.status === 'running' ? 'w-4 h-4 motion-safe:animate-spin' : 'w-4 h-4'} aria-hidden="true"/>} onClick={()=>{if(needsSignIn)onReconnectVtop(true);else setOpen(true);}}>
+    <Button size="sm" variant="primary" className="workspace-sync-button" disabled={isOffline || syncInProgress || !!syncJob} leftIcon={<RefreshCw className={syncInProgress || syncJob?.status === 'running' ? 'w-4 h-4 motion-safe:animate-spin' : 'w-4 h-4'} aria-hidden="true"/>} onClick={()=>{if(needsSignIn && !anyOther)onReconnectVtop(true);else setOpen(true);}}>
       <span aria-live="polite">
         <span className={syncJob && !isOffline ? 'workspace-sync-full-label' : undefined}>{isOffline ? 'Offline' : syncInProgress ? 'Syncing…' : syncJob ? activeLabel : 'Sync'}</span>
         {syncJob && !isOffline && <span className="workspace-sync-short-label" aria-hidden="true">Sync…</span>}
@@ -98,7 +100,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
         {options.map(({id,label,description,Icon}) => {
           const independent=(id==='all' ? !!(sourceReports.lms?.isConfigured||sourceReports.vitol?.isConfigured) : id!=='vtop' && !!sourceReports[id]?.isConfigured && sourceReports[id]?.status!=='auth_required');
           const requiresLogin=needsSignIn && !independent;
-          const actionLabel = id !== 'vtop' ? label : needsReconnect ? 'Enter CAPTCHA' : needsConnection ? 'Connect VTOP' : label;
+          const actionLabel = id !== 'vtop' ? label : needsReconnect ? 'Sign in to VTOP' : needsConnection ? 'Connect VTOP' : label;
           const report = id === 'all' ? undefined : sourceReports[id];
           const cooldownTime = report?.retryAfterAt && report.retryAfterAt > Date.now()
             ? formatIstTime(new Date(report.retryAfterAt).toISOString())
@@ -117,7 +119,7 @@ export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)
             <span className="sync-option-icon"><Icon size={19} aria-hidden="true"/></span>
             <span className="sync-option-copy">
               <strong>{id === 'all' ? 'Sync all sources' : actionLabel}</strong>
-              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : cooldownTime ? `Cooldown until ${cooldownTime}` : requiresLogin ? 'We do this for your safety — just enter the CAPTCHA' : description}</span>
+              <span id={`sync-description-${id}`}>{busy === id ? 'Starting…' : syncJob?.source === id ? activeLabel : cooldownTime ? `Cooldown until ${cooldownTime}` : requiresLogin ? 'Needs VTOP sign-in' : description}</span>
               {id !== 'all' && <LastSuccessfulSync at={sourceReports[id]?.lastSuccessfulSyncAt}/>}
             </span>
             {busy === id
