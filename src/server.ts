@@ -886,6 +886,7 @@ async function startSession(req: Request, res: Response, user: AppUser) {
 
 registerCompanionRoutes(app, {
   store: companionStore, handleAsync, requireSession, loadSession, startSession,
+  readState: async owner => (await (sharedStorage()?.getRepository(owner) ?? repository)).companionState(owner),
   mutate: async (owner, edit) => {
     const store = sharedStorage();
     return store ? store.mutateRepository(owner, edit) : edit(repository);

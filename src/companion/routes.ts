@@ -6,7 +6,7 @@ import type {AcademicEventRepository} from '../persistence/repository.js';
 import type {CompanionStore} from './store.js';
 import {newDeviceToken, newPairingCode, PAIRING_TTL_MS, readPairingCode} from './store.js';
 import {readUpload, toCanonicalEvents, UploadError} from './payload.js';
-import type {CompanionSourceState, CompanionUpload} from './types.js';
+import type {CompanionSourceState, CompanionState, CompanionUpload} from './types.js';
 
 export interface CompanionDeps {
   store(): CompanionStore;
@@ -15,6 +15,7 @@ export interface CompanionDeps {
   loadSession(req: Request): Promise<AppSession | undefined>;
   /** Create an application session for a user and set its cookie. */
   startSession(req: Request, res: Response, user: AppUser): Promise<boolean>;
+  readState(owner: string): Promise<CompanionState>;
   mutate<T>(owner: string, edit: (data: AcademicEventRepository) => T): Promise<T>;
   importEvents(data: AcademicEventRepository, source: CompanionUpload['source'], events: CanonicalEvent[], partial: boolean): {added: number; updated: number};
   afterImport(owner: string): Promise<void>;
@@ -22,7 +23,17 @@ export interface CompanionDeps {
 
 const MINUTE = 60_000;
 /** These two paths authenticate with a one-time code or a device token, never with a cookie. */
-export const COOKIELESS_PATHS = new Set(['/v1/companion/claim', '/v1/companion/ingest', '/v1/companion/unlink']);
+export const COOKIELESS_PATHS = new Set(['/v1/companion/claim', '/v1/companion/ingest', '/v1/companion/unlink', '/v1/companion/context']);
+
+/** The phone bookmark runs on these pages. They may send a device token to two paths, and never a cookie. */
+const PORTAL_ORIGIN = /^https:\/\/(?:vtopcc|lms|vitolcc[12]?)\.vit\.ac\.in$/;
+const portalAccess: RequestHandler = (req, res, next) => {
+  const origin = req.get('origin') ?? '';
+  res.vary('Origin');
+  if (PORTAL_ORIGIN.test(origin)) res.set({'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Max-Age': '600'});
+  if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+  next();
+};
 
 function bearer(req: Request) {
   const match = /^Bearer (cat_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization') ?? '');
@@ -40,6 +51,31 @@ export function newWorkspaceUser(): AppUser {
 export function registerCompanionRoutes(app: Express, deps: CompanionDeps) {
   const {handleAsync, requireSession} = deps;
   const address = (req: Request) => req.ip ?? 'unknown';
+
+  app.use(['/api/v1/companion/ingest', '/api/v1/companion/context'], portalAccess);
+
+  app.post('/api/v1/companion/context', handleAsync(async (req, res) => {
+    const token = bearer(req);
+    const device = token ? await deps.store().useDevice(token) : undefined;
+    if (!device) return res.status(401).json({success: false, error: 'DEVICE_UNLINKED'});
+    if (!await deps.store().allow('context', device.id, 60, 10 * MINUTE)) return tooMany(res);
+    const {vtop} = await deps.readState(device.owner);
+    return res.json({success: true, calendarDue: !vtop?.calendarAt || Date.now() - Date.parse(vtop.calendarAt) > 24 * 60 * MINUTE,
+      timetable: vtop?.semesterId && vtop.registrations?.length ? {semesterId: vtop.semesterId, registrations: vtop.registrations,
+        semesterLabel: vtop.semesters?.find(item => item.id === vtop.semesterId)?.label} : undefined});
+  }));
+
+  // The key inside a phone bookmark. It can add data to this workspace and read back its timetable, nothing else.
+  app.post('/api/v1/companion/bookmark', handleAsync(async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    if (!await deps.store().allow('pairing', session.user.studentId, 20, 10 * MINUTE)) return tooMany(res);
+    const token = newDeviceToken();
+    if (!await deps.store().addDevice(token, session.user.studentId, 'Phone bookmark')) {
+      return res.status(409).json({success: false, error: 'DEVICE_LIMIT', message: 'Ten browsers are already linked. Remove one first.'});
+    }
+    return res.status(201).json({success: true, token});
+  }));
 
   // Start without VTOP. The workspace belongs to whoever holds its cookie, code or device token.
   app.post('/api/v1/workspaces', handleAsync(async (req, res) => {
@@ -98,6 +134,7 @@ export function registerCompanionRoutes(app: Express, deps: CompanionDeps) {
         syncedAt: now, host: upload.host, partial: upload.partial, note: upload.note, itemsDetected: events.length,
         semesterId: upload.semesterId, semesters: upload.semesters, registrations: upload.registrations,
         // The calendar is optional in an upload. Keep the last one that was read for the same semester.
+        calendarAt: upload.calendar ? now : previous?.semesterId === upload.semesterId ? previous?.calendarAt : undefined,
         calendar: upload.calendar ?? (previous?.semesterId === upload.semesterId ? previous?.calendar : undefined),
       };
       data.setCompanionState(device.owner, upload.source, state);

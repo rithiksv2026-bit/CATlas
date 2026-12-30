@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {Download, Laptop, Smartphone, Trash2} from 'lucide-react';
+import {Bookmark, Download, Laptop, Smartphone, Trash2} from 'lucide-react';
 import {Button} from './Button.js';
 import {createPairingCode, formatCode, requestConnectSync, useConnect, type ConnectSource} from '../connect.js';
 import {formatRelativeAge} from '../format.js';
@@ -11,6 +11,42 @@ const portals: Array<{id: ConnectSource; name: string; url: string}> = [
   {id: 'vitol', name: 'VITOL', url: 'https://vitolcc.vit.ac.in/my/'},
 ];
 type Device = {id: string; label: string; lastSeenAt: string};
+
+/** For students without a laptop: a bookmark that reads the portal page they are signed in to on this phone. */
+function PhoneBookmark({onCreated}: {onCreated: () => Promise<void>}) {
+  const [address, setAddress] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState('');
+  const create = async () => {
+    setError('');
+    const response = await fetch('/api/v1/companion/bookmark', {method: 'POST'}).catch(() => null);
+    const data = await response?.json().catch(() => null) as {token?: string; message?: string} | null | undefined;
+    if (!data?.token) { setError(data?.message ?? 'Could not make the bookmark. Try again.'); return; }
+    setAddress(`javascript:(()=>{const s=document.createElement('script');s.src='${window.location.origin}/catlas-reader.js?'+Date.now();s.dataset.key='${data.token}';s.onerror=()=>alert('CATlas could not load on this page.');document.body.append(s)})()`);
+    await onCreated();
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(address); setCopied(true); }
+    catch { setError('Copying is blocked here. Press and hold the address below to copy it.'); }
+  };
+  return <div className="connect-phone">
+    <Bookmark size={20} aria-hidden="true"/>
+    <div>
+      <h3>Only have a phone?</h3>
+      <p>Use a CATlas bookmark. You sign in to VTOP in your phone's browser, tap the bookmark, and your exams are saved here. It works with reCAPTCHA because you complete it yourself.</p>
+      {!address ? <Button size="sm" variant="outline" onClick={() => void create()}>Make my bookmark</Button> : <>
+        <ol className="connect-steps">
+          <li><strong>Copy the bookmark address</strong><Button size="sm" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy address'}</Button></li>
+          <li><strong>Bookmark this page</strong><span>Then edit that bookmark: name it <code>CATlas</code> and replace its address with the one you copied.</span></li>
+          <li><strong>Sign in to VTOP, LMS or VITOL</strong><span>In Chrome, type CATlas in the address bar and tap the bookmark. In Safari, open Bookmarks and tap it.</span></li>
+        </ol>
+        <label className="connect-address">Bookmark address<input readOnly value={address} onFocus={event => event.currentTarget.select()}/></label>
+        <p>Keep it private: it can add data to your schedule. You can remove it under Linked browsers.</p>
+      </>}
+      {error && <p role="alert" className="connect-error">{error}</p>}
+    </div>
+  </div>;
+}
 
 function PhoneLink() {
   const [code, setCode] = useState<{code: string; expiresAt: number} | null>(null);
@@ -89,9 +125,10 @@ export function ConnectPanel() {
         })}
       </ul>
       <Button size="sm" isLoading={reading} disabled={reading || isOffline} onClick={requestConnectSync}>Sync from this browser</Button>
+      <p className="connect-auto">LMS and VITOL refresh by themselves about every 45 minutes while your browser is running. VTOP refreshes while a signed-in VTOP tab is open.</p>
     </> : installed ? <div className="connect-actions">
       <Button isLoading={linking} disabled={linking || isOffline} onClick={() => void link()}>Link this browser</Button>
-      <p>The extension is installed. Link it once and it keeps this schedule up to date whenever you use the portals.</p>
+      <p>The extension is installed. Link it once and it keeps this schedule up to date.</p>
     </div> : <ol className="connect-steps">
       <li><a className="connect-download" href="/catlas-connect.zip" download><Download size={16} aria-hidden="true"/> Download the extension</a><span>For Chrome, Edge or Brave on a laptop. Unzip the file.</span></li>
       <li><strong>Open <code>chrome://extensions</code></strong><span>Turn on Developer mode, choose Load unpacked, and pick the <code>catlas-connect</code> folder.</span></li>
@@ -106,6 +143,7 @@ export function ConnectPanel() {
     </details>}
 
     <PhoneLink/>
+    <PhoneBookmark onCreated={loadDevices}/>
 
     {devices.length > 0 && <div className="connect-devices">
       <h3>Linked browsers</h3>

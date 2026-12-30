@@ -40,6 +40,7 @@ export interface CompanionSourceState {
   semesters?: Array<{id: string; label: string}>;
   registrations?: TimetableRegistration[];
   calendar?: CompanionCalendar;
+  calendarAt?: string;
 }
 export type CompanionState = Partial<Record<AcademicSource, CompanionSourceState>>;
 

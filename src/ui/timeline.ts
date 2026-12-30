@@ -32,6 +32,12 @@ export function upcomingStops(events: CanonicalEvent[], now = Date.now()): Stop[
   return events.filter(event => event.status !== 'completed' && event.status !== 'cancelled')
     .flatMap(event => toStop(event, now) ?? []).sort((a, b) => a.at - b.at || a.event.title.localeCompare(b.event.title));
 }
+const STALE_MS = 3 * DAY, EXAM_SOON_MS = 21 * DAY;
+/** Rooms and seats are published late. Old VTOP data only matters when an exam is close. */
+export function examDataIsStale(stops: Stop[], checkedAt: string | undefined, now = Date.now()) {
+  const exam = stops.find(stop => stop.line === 'vtop');
+  return !!exam && !!checkedAt && exam.at - now < EXAM_SOON_MS && now - Date.parse(checkedAt) > STALE_MS;
+}
 export function byDay(stops: Stop[]): StopDay[] {
   const days = new Map<string, Stop[]>();
   for (const stop of stops) days.set(stop.day, [...days.get(stop.day) ?? [], stop]);

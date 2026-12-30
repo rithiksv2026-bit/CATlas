@@ -98,6 +98,13 @@ try:
         again = site.evaluate("fetch('/api/v1/workspace').then(r=>r.json())")
         ok('syncing again creates no duplicates', len(again['events']) == len(data['events']))
 
+        # The timer: portals go stale, no portal tab is open, and none may be opened.
+        worker.evaluate("chrome.storage.local.get('portals').then(({portals})=>{for(const p of Object.values(portals))p.syncedAt=1;return chrome.storage.local.set({portals})})")
+        opened = []; ctx.on('page', lambda x: opened.append(x.url))
+        worker.evaluate("chrome.alarms.create('refresh',{when:Date.now()})")
+        wait_for(lambda: all(portals()[s]['syncedAt'] > 1 and portals()[s]['state'] == 'synced' for s in ['lms', 'vitol']), 90, 'timed refresh')
+        ok('LMS and VITOL refresh on a timer without opening a tab', not opened, str(opened))
+
         popup = ctx.new_page(); popup.set_viewport_size({'width': 320, 'height': 420}); popup.goto(f'chrome-extension://{ext_id}/popup.html')
         popup.wait_for_selector('#portals li')
         ok('the popup shows all three portals', popup.locator('#portals li').count() == 3)
@@ -110,6 +117,27 @@ try:
         link = "code=>fetch('/api/v1/companion/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})}).then(r=>r.status)"
         ok('a phone opens the same workspace with a code', phone.evaluate(link, phone_code) == 200)
         ok('the phone sees the same events', len(phone.evaluate("fetch('/api/v1/workspace').then(r=>r.json())")['events']) == len(data['events']))
+        # A student with only a phone: sign in to VTOP (reCAPTCHA form) in the phone browser, then tap the bookmark.
+        solo = p.chromium.launch(executable_path=chrome, headless=False, args=['--headless=new', f'--host-resolver-rules={rules}', '--ignore-certificate-errors', '--no-proxy-server', '--disable-features=BlockInsecurePrivateNetworkRequests,LocalNetworkAccessChecks'])
+        own = solo.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2)
+        home = own.new_page(); home.goto(SITE + '/?skipIntro=true')
+        home.evaluate("fetch('/api/v1/workspaces',{method:'POST'})"); home.wait_for_timeout(300); home.goto(SITE + '/sources?skipIntro=true')
+        home.click('text=Make my bookmark'); address = home.input_value('.connect-address input')
+        ok('the bookmark steps fit a phone screen', home.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        if shots: home.locator('.connect-panel').screenshot(path=str(shots/'phone-bookmark.png'))
+        portal = own.new_page(); portal.goto('https://vtopcc.vit.ac.in/vtop/login')
+        tap = lambda: portal.evaluate('code=>{(0,eval)(code)}', address.removeprefix('javascript:'))
+        tap(); portal.wait_for_selector('text=Sign in to VTOP on this page first')
+        ok('the bookmark asks for a sign-in when there is none', True)
+        portal.click('button:has-text("Submit")'); portal.wait_for_url('**/vtop/content'); tap()
+        portal.wait_for_selector('text=Saved 2 exams from VTOP', timeout=60000)
+        ok('a phone alone reads VTOP after reCAPTCHA', True)
+        if shots: portal.screenshot(path=str(shots/'phone-vtop.png'))
+        portal.goto('https://lms.vit.ac.in/signin-for-test'); tap(); portal.wait_for_selector('text=Saved 3 assignments from LMS', timeout=60000)
+        solo_events = home.evaluate("fetch('/api/v1/workspace').then(r=>r.json())")['events']
+        ok('the phone-only schedule has exams and matched assignments', len(solo_events) == 5 and sum(e.get('semesterVerification') == 'verified' for e in solo_events) == 2)
+        solo.close()
+
         ok('a used code does not work again', phone.evaluate(link, phone_code) == 410)
         for route in ['dashboard', 'sources', 'calendar', 'settings']:
             phone.goto(f'{SITE}/{route}?skipIntro=true'); phone.wait_for_timeout(500)
@@ -131,7 +159,7 @@ try:
         ctx_ssl = ssl.create_default_context(cafile=str(work/'c.pem')); ctx_ssl.check_hostname = False
         portal_log = json.load(urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx_ssl)).open(f'https://127.0.0.1:{TLS}/__log'))
         ok('the portals saw no bad origin, CSRF token or session key', portal_log['log'] == [], json.dumps(portal_log))
-        ok('repeat syncs stay light on VTOP', portal_log['vtopRequests'] < 90, str(portal_log['vtopRequests']))
+        ok('repeat syncs stay light on VTOP', portal_log['vtopRequests'] < 130, str(portal_log['vtopRequests']))
         ctx.close()
     print('ALL PASSED')
 finally:

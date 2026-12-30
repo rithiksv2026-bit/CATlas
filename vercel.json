@@ -42,7 +42,7 @@
       "dest": "/api/backend?__catalystRoute=$1"
     },
     {
-      "src": "^/(catlas-version\\.json|sw\\.js|manifest\\.webmanifest)$",
+      "src": "^/(catlas-reader\\.js|catlas-version\\.json|sw\\.js|manifest\\.webmanifest)$",
       "headers": {
         "Cache-Control": "no-store, max-age=0, must-revalidate"
       },

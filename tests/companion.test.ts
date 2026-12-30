@@ -126,6 +126,19 @@ describe('CATlas Connect pairing and intake', () => {
     expect(response.status).toBe(409);
     expect((await response.json()).message).toContain('CATlas Connect');
   });
+  it('lets only the portals use a bookmark key from another site, and gives the key no other power', async () => {
+    const cookie = await workspace();
+    expect((await call('/api/v1/companion/bookmark')).status).toBe(401);
+    expect((await call('/api/v1/companion/bookmark', {}, {Cookie: cookie, Origin: 'https://vtopcc.vit.ac.in'})).status).toBe(403);
+    const {token} = await (await call('/api/v1/companion/bookmark', {}, {Cookie: cookie})).json();
+    const from = (origin: string, path = 'ingest') => call('/api/v1/companion/' + path, lms(), {Origin: origin, Authorization: 'Bearer ' + token});
+    expect((await from('https://lms.vit.ac.in')).headers.get('access-control-allow-origin')).toBe('https://lms.vit.ac.in');
+    for (const origin of ['https://evil.example', 'https://lms.vit.ac.in.evil.example', 'http://lms.vit.ac.in']) expect((await from(origin)).headers.get('access-control-allow-origin')).toBeNull();
+    expect((await from('https://lms.vit.ac.in')).headers.get('access-control-allow-credentials')).toBeNull();
+    expect(await (await from('https://lms.vit.ac.in', 'context')).json()).toEqual({success: true, calendarDue: true});
+    expect((await call('/api/v1/workspace', undefined, {Authorization: 'Bearer ' + token}, 'GET')).status).toBe(401);
+    expect((await from('https://lms.vit.ac.in', 'devices')).headers.get('access-control-allow-origin')).toBeNull();
+  });
   it('reads codes the way people type them', () => {
     const code = newPairingCode();
     expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{10}$/);

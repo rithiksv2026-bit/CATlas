@@ -16,9 +16,13 @@ VTOP serves either a picture CAPTCHA or Google reCAPTCHA. reCAPTCHA can only be 
 
 - Source in `extension/`. It is built from the same parsers as the server; only the network layer differs (`extension/src/shims/`).
 - `npm run build:extension` writes `extension/dist` (load it unpacked) and `pwa/catlas-connect.zip` (the download in Sources). `CATLAS_API` and `CATLAS_ORIGINS` point a build at another deployment.
-- It reads a portal when the student visits it signed in and the last read is over 30 minutes old, or on **Sync now**. It cannot read while the browser is closed or the portal is signed out. The academic calendar is read once a day.
+- It reads a portal when the student visits it signed in and the last read is over 30 minutes old, on **Sync now**, and about every 45 minutes while the browser is running (LMS and VITOL without a tab, VTOP through an open signed-in tab). It cannot read while the browser is not running or the portal is signed out. The academic calendar is read once a day.
 - Linking uses a one-time code (50 random bits, ten minutes). The browser then holds a revocable device token. The server stores only hashes of both.
 - `npm run test:extension` drives real Chromium against fictional portals (needs Python Playwright, Chromium and openssl).
+
+### Phone bookmark
+
+For students without a laptop. A bookmarklet loads `catlas-reader.js` (`extension/src/reader.ts`) into the portal page that the student is signed in to, reads it once and uploads the same fields as the extension. Its key can only upload to that workspace and read back its timetable, and can be removed in Sources. It stops working if a portal adds a content security policy that blocks outside scripts.
 
 ### Private workspaces
 

@@ -161,3 +161,6 @@ html, body, .workspace { background: var(--bg); }
   .line-stop .line-rail i { transform-origin: top; animation: line-draw .5s cubic-bezier(.3, 0, .2, 1) both; }
   @keyframes line-draw { from { transform: scaleY(0); } }
 }
+.connect-address { display: grid; gap: 4px; width: 100%; color: var(--ink-2); } .connect-address input { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-family: var(--mono); font-size: 16px; }
+.connect-auto { color: var(--ink-2); } .connect-steps li > button { margin-top: 6px; }
+.line-stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 12px 16px; border-radius: 10px; background: var(--warn-soft); }

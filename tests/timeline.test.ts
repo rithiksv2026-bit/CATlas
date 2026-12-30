@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {byDay, dayName, upcomingStops} from '../src/ui/timeline.js';
+import {byDay, dayName, examDataIsStale, upcomingStops} from '../src/ui/timeline.js';
 import {matchCourseSubjects} from '../src/connectors/moodle/matchCourses.js';
 import type {CanonicalEvent} from '../src/domain/types.js';
 
@@ -26,6 +26,13 @@ describe('the semester line', () => {
       event({title: 'undated', origin: 'lms'}),
     ], now).map(stop => stop.event.title);
     expect(titles).toEqual(['running']);
+  });
+  it('mentions old exam data only when an exam is close', () => {
+    const exam = (startsOn: string) => upcomingStops([event({title: 'e', origin: 'vtop', startsOn})], now);
+    expect(examDataIsStale(exam('2027-01-05'), '2026-12-25T00:00:00Z', now)).toBe(true);
+    expect(examDataIsStale(exam('2027-01-05'), '2026-12-29T00:00:00Z', now)).toBe(false);
+    expect(examDataIsStale(exam('2027-03-05'), '2026-12-25T00:00:00Z', now)).toBe(false);
+    expect(examDataIsStale([], '2026-12-25T00:00:00Z', now)).toBe(false);
   });
   it('uses the India day, and does not invent a time that was not published', () => {
     const [late, dayOnly] = upcomingStops([event({title: 'late', origin: 'lms', dueAt: '2026-12-30T20:00:00Z'}), event({title: 'day', origin: 'lms', calendarDate: '2027-01-04'})], now);

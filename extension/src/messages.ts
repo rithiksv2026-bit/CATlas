@@ -13,6 +13,8 @@ export type PortalMessage =
   | {type: 'upload'; source: Source; upload: CompanionUpload; timetable?: VerifiedTimetable};
 /** Sent by the popup or by the CATlas page. */
 export type ControlMessage = {type: 'status'} | {type: 'sync'} | {type: 'pair'; code: string} | {type: 'unlink'};
+/** Sent by the worker to its own background page. */
+export interface OffscreenRequest {type: 'offscreen-read'; source: 'lms' | 'vitol'; host: string; timetable?: VerifiedTimetable}
 export interface PortalContext {run: boolean; forced?: boolean; calendarDue?: boolean; timetable?: VerifiedTimetable}
 
 export const send = <T>(message: PortalMessage | ControlMessage) => chrome.runtime.sendMessage(message) as Promise<T>;

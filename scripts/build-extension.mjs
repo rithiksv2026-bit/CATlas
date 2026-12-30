@@ -15,9 +15,8 @@ const swaps = [[/^happy-dom$/, 'happyDom.ts'], [/vtopTransport\.js$/, 'vtopTrans
 
 rmSync(out, {recursive: true, force: true});
 mkdirSync(path.join(out, 'icons'), {recursive: true});
-await build({
-  entryPoints: ['background', 'bridge', 'moodle', 'popup', 'vtop'].map(name => path.join(source, 'src', name + '.ts')),
-  outdir: out, bundle: true, format: 'iife', platform: 'browser', target: 'chrome116', legalComments: 'none', minify: false, charset: 'utf8',
+const options = {
+  bundle: true, format: 'iife', platform: 'browser', target: ['chrome116', 'safari16'], legalComments: 'none', charset: 'utf8',
   define: {'process.env.VERCEL': '""', __CATLAS_API__: JSON.stringify(api), __CATLAS_ORIGINS__: JSON.stringify(origins)},
   banner: {js: 'const Buffer={byteLength:value=>new TextEncoder().encode(value).length};'},
   plugins: [{name: 'browser-transport', setup(b) {
@@ -25,13 +24,17 @@ await build({
     // A Node module in the extension would mean that a server-only path leaked into it.
     b.onResolve({filter: /^node:/}, args => ({errors: [{text: `${args.importer} imports ${args.path}`}]}));
   }}],
-});
+};
+const entry = name => path.join(source, 'src', name + '.ts');
+await build({...options, entryPoints: ['background', 'bridge', 'moodle', 'offscreen', 'popup', 'vtop'].map(entry), outdir: out});
+// The phone bookmark loads this file from CATlas into the portal page that the student is signed in to.
+await build({...options, entryPoints: [entry('reader')], minify: true, outfile: path.join(root, process.env.CATLAS_EXTENSION_OUT ? 'public/dist' : 'pwa', 'catlas-reader.js')});
 const manifest = JSON.parse(readFileSync(path.join(source, 'manifest.json'), 'utf8'));
 manifest.host_permissions = [...new Set([...manifest.host_permissions, ...origins.map(origin => origin.replace(/:\d+$/, '') + '/*')])];
 manifest.content_scripts.find(script => script.js[0] === 'bridge.js').matches = origins.map(origin => origin.replace(/:\d+$/, '') + '/*');
-manifest.content_security_policy.extension_pages = manifest.content_security_policy.extension_pages.replace(/connect-src [^;]+/, `connect-src ${api}`);
+manifest.content_security_policy.extension_pages = manifest.content_security_policy.extension_pages.replace('connect-src https://catalystcc.vercel.app', `connect-src ${api}`);
 writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
-for (const file of ['popup.html', 'popup.css']) cpSync(path.join(source, file), path.join(out, file));
+for (const file of ['popup.html', 'popup.css', 'offscreen.html']) cpSync(path.join(source, file), path.join(out, file));
 for (const size of [16, 48, 128]) cpSync(path.join(source, 'icons', `${size}.png`), path.join(out, 'icons', `${size}.png`));
 
 /** Minimal ZIP writer with fixed timestamps, so that the same source always gives the same file. */

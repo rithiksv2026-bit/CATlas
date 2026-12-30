@@ -4,7 +4,7 @@ import {useApp} from '../context/AppContext.js';
 import {ExamTicketCard} from '../components/ExamTicketCard.js';
 import {Button} from '../components/Button.js';
 import {SemesterLine} from '../components/SemesterLine.js';
-import {dayName,upcomingStops} from '../timeline.js';
+import {dayName,examDataIsStale,upcomingStops} from '../timeline.js';
 import {getExamTiming,isRecentPastExam,isVisibleOfficialExam} from '../../domain/examVisibility.js';
 import {formatRelativeAge} from '../format.js';
 import type {CanonicalEvent, SourceStatusReport} from '../types.js';
@@ -127,6 +127,10 @@ export function DashboardScreen({onOpenVtop}:{onOpenVtop?:()=>void}={}) {
         : connected ? 'Nothing due ahead' : 'Your map starts here'}</h1>
       {next?.line==='vtop' && next.event.venue && <p className="line-lead-seat"><MapPin size={16} aria-hidden="true"/>{next.event.venue}{next.event.seatNo ? `, seat ${next.event.seatNo}` : ''}{next.event.reportingAt ? `. Report by ${next.event.reportingAt}` : ''}</p>}
     </header>
+    {!isOffline && examDataIsStale(stops,sourceReports.vtop?.lastSuccessfulSyncAt) && <div className="line-stale" role="status">
+      <span>Exam details were last checked {formatRelativeAge(Date.parse(sourceReports.vtop!.lastSuccessfulSyncAt!))}. Rooms and seats may have changed.</span>
+      <Button size="sm" variant="outline" onClick={()=>navigateTo('sources')}>Refresh VTOP</Button>
+    </div>}
     <div className="line-columns">
       <section aria-label="What is ahead">
         {stops.length ? <SemesterLine stops={stops}/> : <div className="workspace-panel line-empty">

@@ -1,10 +1,12 @@
 import type {VerifiedTimetable} from '../../src/connectors/types.js';
+import type {ReadResult} from './read.js';
 import {portalUrls, sourceOf, type ConnectStatus, type ControlMessage, type PortalContext, type PortalMessage, type PortalStatus, type Source} from './messages.js';
 
 declare const __CATLAS_API__: string;
 declare const __CATLAS_ORIGINS__: string[];
 
 const FRESH_MS = 30 * 60_000;
+const REFRESH_MINUTES = 45;
 const sources: Source[] = ['vtop', 'lms', 'vitol'];
 interface Saved {token?: string; portals?: ConnectStatus['portals']; timetable?: VerifiedTimetable; vitolHost?: string; calendarAt?: number}
 interface Working {opened?: Record<string, Source>; forced?: Source[]}
@@ -125,6 +127,57 @@ async function finishTab(tabId: number | undefined, signedOut: boolean, source: 
   await chrome.tabs.update(tabId, {...(signIn ? {url: signIn} : {}), active: source === 'vtop'}).catch(() => {});
 }
 
+/** Save one upload and record what happened. */
+async function save(source: Source, host: string, upload: Extract<PortalMessage, {type: 'upload'}>['upload'], token: string, timetable?: VerifiedTimetable) {
+  try {
+    const {status: code, data} = await api('ingest', upload, token);
+    if (code === 401) {
+      await chrome.storage.local.remove('token');
+      await setPortal(source, {state: 'failed', message: 'This browser was unlinked. Link it again in CATlas.'});
+    } else if (!data?.success) {
+      await setPortal(source, {state: 'failed', message: data?.message ?? 'CATlas could not save this update. It will try again by itself.'});
+    } else {
+      await chrome.storage.local.set({
+        ...(source === 'vtop' && timetable ? {timetable} : {}),
+        ...(upload.calendar ? {calendarAt: Date.now()} : {}),
+        ...(source === 'vitol' ? {vitolHost: host} : {}),
+      });
+      await setPortal(source, {state: upload.partial ? 'partial' : 'synced', syncedAt: Date.now(), count: data.received, message: upload.note});
+    }
+  } catch { await setPortal(source, {state: 'failed', message: 'CATlas is not reachable. Your last saved data is unchanged.'}); }
+}
+
+let reading: Promise<void> | undefined;
+/** Runs on a timer while the browser is running. LMS and VITOL need no tab; VTOP is read only through a tab that is already open. */
+function refresh() {
+  reading ??= refreshPortals().catch(() => {}).finally(() => { reading = undefined; });
+  return reading;
+}
+async function refreshPortals() {
+  const {token, portals = {}, timetable, vitolHost = 'vitolcc.vit.ac.in'} = await saved();
+  if (!token || !navigator.onLine) return;
+  for (const tab of await chrome.tabs.query({url: ['https://vtopcc.vit.ac.in/vtop/*']})) {
+    const sent = tab.id !== undefined && await chrome.tabs.sendMessage(tab.id, {type: 'run'}).then(() => true, () => false);
+    if (sent) break;
+  }
+  for (const [source, host] of [['lms', 'lms.vit.ac.in'], ['vitol', vitolHost]] as const) {
+    const last = portals[source];
+    if (last?.state === 'synced' && last.syncedAt && Date.now() - last.syncedAt < FRESH_MS) continue;
+    if (!await chrome.offscreen.hasDocument()) {
+      await chrome.offscreen.createDocument({url: 'offscreen.html', reasons: [chrome.offscreen.Reason.DOM_PARSER], justification: 'Read assignment and quiz pages without opening a tab.'});
+    }
+    const result = await chrome.runtime.sendMessage({type: 'offscreen-read', source, host, timetable}) as ReadResult;
+    if (result?.state === 'read') await save(source, host, result.upload, token);
+    // A portal that was never used stays quiet. One that was working says that it needs a sign-in.
+    else if (last?.syncedAt && result) await setPortal(source, {state: result.state === 'signed_out' ? 'signed_out' : 'failed', message: 'message' in result ? result.message : undefined});
+  }
+  await chrome.offscreen.closeDocument().catch(() => {});
+}
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'refresh') void refresh(); });
+const schedule = () => void chrome.alarms.get('refresh').then(alarm => { if (!alarm) void chrome.alarms.create('refresh', {delayInMinutes: 1, periodInMinutes: REFRESH_MINUTES}); });
+chrome.runtime.onInstalled.addListener(schedule);
+chrome.runtime.onStartup.addListener(schedule);
+
 async function onPortal(message: PortalMessage, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const host = sender.url ? new URL(sender.url).hostname : '';
   // A page can only speak for the portal that it was loaded from.
@@ -144,22 +197,7 @@ async function onPortal(message: PortalMessage, sender: chrome.runtime.MessageSe
   }
   if (!token) return {};
   if (message.upload.source !== message.source || message.upload.host !== host) return {};
-  try {
-    const {status: code, data} = await api('ingest', message.upload, token);
-    if (code === 401) {
-      await chrome.storage.local.remove('token');
-      await setPortal(message.source, {state: 'failed', message: 'This browser was unlinked. Link it again in CATlas.'});
-    } else if (!data?.success) {
-      await setPortal(message.source, {state: 'failed', message: data?.message ?? 'CATlas could not save this update. It will be tried again on your next visit.'});
-    } else {
-      await chrome.storage.local.set({
-        ...(message.source === 'vtop' && message.timetable ? {timetable: message.timetable} : {}),
-        ...(message.upload.calendar ? {calendarAt: Date.now()} : {}),
-        ...(message.source === 'vitol' ? {vitolHost: host} : {}),
-      });
-      await setPortal(message.source, {state: message.upload.partial ? 'partial' : 'synced', syncedAt: Date.now(), count: data.received, message: message.upload.note});
-    }
-  } catch { await setPortal(message.source, {state: 'failed', message: 'CATlas is not reachable. Your last saved data is unchanged.'}); }
+  await save(message.source, host, message.upload, token, message.timetable);
   await finishTab(sender.tab.id, false, message.source);
   return {};
 }
