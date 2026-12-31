@@ -1,4 +1,5 @@
 import {readMoodle} from './read.js';
+import {fillSignIn} from './fill.js';
 import {send, sourceOf, type PortalContext} from './messages.js';
 
 let running = false;
@@ -21,7 +22,8 @@ async function run() {
   } finally { running = false; }
 }
 
+const start = () => run().then(() => fillSignIn(source)).catch(() => {});
 chrome.runtime.onMessage.addListener((message, sender) => {
-  if (sender.id === chrome.runtime.id && message?.type === 'run') void run();
+  if (sender.id === chrome.runtime.id && message?.type === 'run') void start();
 });
-void run();
+void start();

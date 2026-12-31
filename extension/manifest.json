@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CATlas Connect",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Brings your VIT Chennai exams, assignments and quizzes into CATlas from the portals you are signed in to.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "alarms", "offscreen", "background"],

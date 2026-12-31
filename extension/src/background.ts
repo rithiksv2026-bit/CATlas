@@ -1,6 +1,8 @@
 import type {VerifiedTimetable} from '../../src/connectors/types.js';
+import {CredentialVault, indexedDbStorage} from '../../src/vault/credentialVault.js';
 import type {ReadResult} from './read.js';
-import {portalUrls, sourceOf, type ConnectStatus, type ControlMessage, type PortalContext, type PortalMessage, type PortalStatus, type Source} from './messages.js';
+import {sessionPin} from './sessionPin.js';
+import {portalUrls, sourceOf, type ConnectStatus, type ControlMessage, type LoginReply, type OffscreenRequest, type PortalContext, type PortalMessage, type PortalStatus, type Source} from './messages.js';
 
 declare const __CATLAS_API__: string;
 declare const __CATLAS_ORIGINS__: string[];
@@ -8,14 +10,15 @@ declare const __CATLAS_ORIGINS__: string[];
 const FRESH_MS = 30 * 60_000;
 const REFRESH_MINUTES = 45;
 const sources: Source[] = ['vtop', 'lms', 'vitol'];
-interface Saved {token?: string; portals?: ConnectStatus['portals']; timetable?: VerifiedTimetable; vitolHost?: string; calendarAt?: number}
-interface Working {opened?: Record<string, Source>; forced?: Source[]}
+interface Saved {token?: string; portals?: ConnectStatus['portals']; timetable?: VerifiedTimetable; vitolHost?: string; calendarAt?: number; /** Portals that refused the saved login. It is not tried again until it changes. */ rejected?: Source[]}
+interface Working {opened?: Record<string, Source>; forced?: Source[]; /** LMS and VITOL wait for VTOP's timetable. */ afterVtop?: boolean; signInTab?: number}
+const vault = new CredentialVault(indexedDbStorage(), sessionPin);
 
 // Page scripts and content scripts must not be able to read the device token.
 void chrome.storage.local.setAccessLevel?.({accessLevel: 'TRUSTED_CONTEXTS'});
 
-const saved = () => chrome.storage.local.get(['token', 'portals', 'timetable', 'vitolHost', 'calendarAt']) as Promise<Saved>;
-const working = () => chrome.storage.session.get(['opened', 'forced']) as Promise<Working>;
+const saved = () => chrome.storage.local.get(['token', 'portals', 'timetable', 'vitolHost', 'calendarAt', 'rejected']) as Promise<Saved>;
+const working = () => chrome.storage.session.get(['opened', 'forced', 'afterVtop', 'signInTab']) as Promise<Working>;
 
 // Storage updates are read-modify-write, and three portals can report at the same moment.
 let queue: Promise<unknown> = Promise.resolve();
@@ -39,7 +42,7 @@ async function setPortal(source: Source, next: Omit<PortalStatus, 'at'>) {
 
 async function status(): Promise<ConnectStatus> {
   const {token, portals = {}} = await saved();
-  return {linked: !!token, portals};
+  return {linked: !!token, vault: (await vault.status()).state, portals};
 }
 async function announce() {
   const message = {type: 'connect-status', status: await status()};
@@ -74,22 +77,34 @@ async function unlink() {
   const {token} = await saved();
   if (token) await api('unlink', {}, token).catch(() => {});
   await chrome.storage.local.clear();
+  await vault.clear();
   await chrome.action.setBadgeText({text: ''});
   await announce();
   return {success: true};
 }
 
-/** Read each portal in a tab: an open one if there is one, otherwise a quiet background tab that closes itself. */
+/** VTOP first, because its timetable decides which LMS and VITOL courses are read in detail. */
 async function syncAll() {
-  const {token, vitolHost = 'vitolcc.vit.ac.in'} = await saved();
-  if (!token) return {success: false, message: 'Link this browser to CATlas first.'};
-  await chrome.storage.session.set({forced: sources});
+  if (!(await saved()).token) return {success: false, message: 'Link this browser to CATlas first.'};
+  await chrome.storage.session.set({afterVtop: true});
+  // If VTOP never answers, the other portals still get their turn.
+  await chrome.alarms.create('after-vtop', {delayInMinutes: 2});
+  await setPortal('lms', {state: 'reading'});
+  await setPortal('vitol', {state: 'reading'});
   await openPortal('vtop', portalUrls.vtop, ['https://vtopcc.vit.ac.in/vtop/*']);
-  await openPortal('lms', portalUrls.lms, ['https://lms.vit.ac.in/*']);
-  await openPortal('vitol', `https://${vitolHost}/my/`, [`https://${vitolHost}/*`]);
   return {success: true};
 }
+async function afterVtop() {
+  const due = await exclusive(async () => {
+    const {afterVtop: waiting} = await working();
+    await chrome.storage.session.remove('afterVtop');
+    return !!waiting;
+  });
+  if (due) { await chrome.alarms.clear('after-vtop'); await readPortals(true); }
+}
+/** Read a portal in a tab: an open one if there is one, otherwise a quiet background tab that closes itself. */
 async function openPortal(source: Source, url: string, patterns: string[]) {
+  await exclusive(async () => { const {forced = []} = await working(); await chrome.storage.session.set({forced: [...new Set([...forced, source])]}); });
   await setPortal(source, {state: 'reading'});
   for (const tab of await chrome.tabs.query({url: patterns})) {
     if (tab.id === undefined) continue;
@@ -111,7 +126,7 @@ async function takeForced(source: Source) {
     return true;
   });
 }
-async function finishTab(tabId: number | undefined, signedOut: boolean, source: Source) {
+async function finishTab({id: tabId, url = ''}: chrome.tabs.Tab, signedOut: boolean, source: Source, forced = false) {
   if (tabId === undefined) return;
   const ours = await exclusive(async () => {
     const {opened = {}} = await working();
@@ -120,11 +135,11 @@ async function finishTab(tabId: number | undefined, signedOut: boolean, source: 
     await chrome.storage.session.set({opened});
     return true;
   });
-  if (!ours) return;
-  if (!signedOut) { await chrome.tabs.remove(tabId).catch(() => {}); return; }
-  // Leave the official sign-in page open for the student. CATlas never fills it in.
-  const signIn = source === 'vtop' ? portalUrls.vtopSignIn : undefined;
-  await chrome.tabs.update(tabId, {...(signIn ? {url: signIn} : {}), active: source === 'vtop'}).catch(() => {});
+  if (!signedOut) { if (ours) await chrome.tabs.remove(tabId).catch(() => {}); return; }
+  // Leave the official sign-in page open. VTOP comes to the front, because only the student can answer its CAPTCHA.
+  if (source !== 'vtop' || !(ours || forced)) return;
+  await chrome.storage.session.set({signInTab: tabId});
+  await chrome.tabs.update(tabId, {...(/\/vtop\/login/.test(url) ? {} : {url: portalUrls.vtopSignIn}), active: true}).catch(() => {});
 }
 
 /** Save one upload and record what happened. */
@@ -132,11 +147,15 @@ async function save(source: Source, host: string, upload: Extract<PortalMessage,
   try {
     const {status: code, data} = await api('ingest', upload, token);
     if (code === 401) {
+      // The student removed this browser in CATlas, perhaps because it is lost. Its saved sign-ins go too.
       await chrome.storage.local.remove('token');
+      await vault.clear();
       await setPortal(source, {state: 'failed', message: 'This browser was unlinked. Link it again in CATlas.'});
     } else if (!data?.success) {
       await setPortal(source, {state: 'failed', message: data?.message ?? 'CATlas could not save this update. It will try again by itself.'});
     } else {
+      const rows = (value?: VerifiedTimetable) => JSON.stringify(value && [value.semesterId, value.registrations]);
+      if (source === 'vtop' && timetable && rows(timetable) !== rows((await saved()).timetable)) await chrome.storage.session.set({afterVtop: true});
       await chrome.storage.local.set({
         ...(source === 'vtop' && timetable ? {timetable} : {}),
         ...(upload.calendar ? {calendarAt: Date.now()} : {}),
@@ -147,33 +166,55 @@ async function save(source: Source, host: string, upload: Extract<PortalMessage,
   } catch { await setPortal(source, {state: 'failed', message: 'CATlas is not reachable. Your last saved data is unchanged.'}); }
 }
 
-let reading: Promise<void> | undefined;
-/** Runs on a timer while the browser is running. LMS and VITOL need no tab; VTOP is read only through a tab that is already open. */
-function refresh() {
-  reading ??= refreshPortals().catch(() => {}).finally(() => { reading = undefined; });
+let reading: Promise<void> = Promise.resolve();
+/** LMS and VITOL need no tab. One at a time, because they share one background page. */
+function readPortals(forced: boolean) {
+  reading = reading.then(async () => {
+    for (const source of ['lms', 'vitol'] as const) await readPortal(source, forced);
+  }).catch(() => {}).then(() => chrome.offscreen.closeDocument().catch(() => {}));
   return reading;
 }
-async function refreshPortals() {
-  const {token, portals = {}, timetable, vitolHost = 'vitolcc.vit.ac.in'} = await saved();
-  if (!token || !navigator.onLine) return;
+/** Runs on a timer while the browser is running. VTOP is read only through a tab that is already open. */
+async function refresh() {
+  if (!(await saved()).token || !navigator.onLine) return;
   for (const tab of await chrome.tabs.query({url: ['https://vtopcc.vit.ac.in/vtop/*']})) {
     const sent = tab.id !== undefined && await chrome.tabs.sendMessage(tab.id, {type: 'run'}).then(() => true, () => false);
     if (sent) break;
   }
-  for (const [source, host] of [['lms', 'lms.vit.ac.in'], ['vitol', vitolHost]] as const) {
-    const last = portals[source];
-    if (last?.state === 'synced' && last.syncedAt && Date.now() - last.syncedAt < FRESH_MS) continue;
-    if (!await chrome.offscreen.hasDocument()) {
-      await chrome.offscreen.createDocument({url: 'offscreen.html', reasons: [chrome.offscreen.Reason.DOM_PARSER], justification: 'Read assignment and quiz pages without opening a tab.'});
-    }
-    const result = await chrome.runtime.sendMessage({type: 'offscreen-read', source, host, timetable}) as ReadResult;
-    if (result?.state === 'read') await save(source, host, result.upload, token);
-    // A portal that was never used stays quiet. One that was working says that it needs a sign-in.
-    else if (last?.syncedAt && result) await setPortal(source, {state: result.state === 'signed_out' ? 'signed_out' : 'failed', message: 'message' in result ? result.message : undefined});
-  }
-  await chrome.offscreen.closeDocument().catch(() => {});
+  await readPortals(false);
 }
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'refresh') void refresh(); });
+async function offscreen(request: Omit<OffscreenRequest, 'type'>): Promise<ReadResult> {
+  if (!await chrome.offscreen.hasDocument()) {
+    await chrome.offscreen.createDocument({url: 'offscreen.html', reasons: [chrome.offscreen.Reason.DOM_PARSER], justification: 'Read assignment and quiz pages without opening a tab.'});
+  }
+  return await chrome.runtime.sendMessage({type: 'offscreen-read', ...request} satisfies OffscreenRequest) as ReadResult ?? {state: 'failed'};
+}
+async function readPortal(source: 'lms' | 'vitol', forced: boolean) {
+  const {token, portals = {}, timetable, vitolHost = 'vitolcc.vit.ac.in', rejected = []} = await saved();
+  if (!token) return;
+  const last = portals[source];
+  if (!forced && last?.state === 'synced' && last.syncedAt && Date.now() - last.syncedAt < FRESH_MS) return;
+  if (forced) await setPortal(source, {state: 'reading'});
+  let host = source === 'lms' ? 'lms.vit.ac.in' : vitolHost;
+  let result = await offscreen({source, host, timetable});
+  const login = result.state === 'signed_out' && !rejected.includes(source) ? await vault.read(source).catch(() => undefined) : undefined;
+  if (login) {
+    if (login.host && sourceOf(login.host) === source) host = login.host;
+    result = await offscreen({source, host, timetable, login: {username: login.username, password: login.password}});
+    if (result.state === 'signed_out' && result.login === 'rejected') await exclusive(async () => chrome.storage.local.set({rejected: [...new Set([...(await saved()).rejected ?? [], source])]}));
+  }
+  if (result.state === 'read') return save(source, host, result.upload, token);
+  // The student asked for this sync: show the portal's own page, which says what it needs.
+  if (forced) return openPortal(source, `https://${host}/my/`, [`https://${host}/*`]);
+  // A portal that was never used stays quiet. One that was working says that it needs a sign-in.
+  if (last?.syncedAt) await setPortal(source, {state: result.state === 'signed_out' ? 'signed_out' : 'failed', message: 'message' in result ? result.message : await signInHint(source)});
+}
+async function signInHint(source: Source) {
+  if ((await saved()).rejected?.includes(source)) return `${source.toUpperCase()} did not accept the saved password. Save the right one here, or sign in on its page.`;
+  if ((await vault.status()).state === 'locked') return 'Enter your PIN here to fill in your sign-in.';
+  return undefined;
+}
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'refresh') void refresh(); if (alarm.name === 'after-vtop') void afterVtop(); });
 const schedule = () => void chrome.alarms.get('refresh').then(alarm => { if (!alarm) void chrome.alarms.create('refresh', {delayInMinutes: 1, periodInMinutes: REFRESH_MINUTES}); });
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
@@ -188,18 +229,48 @@ async function onPortal(message: PortalMessage, sender: chrome.runtime.MessageSe
     const forced = await takeForced(message.source);
     const last = portals[message.source];
     const fresh = !!last?.syncedAt && Date.now() - last.syncedAt < FRESH_MS && last.state === 'synced';
-    return {run: forced || !fresh, forced, timetable, calendarDue: Date.now() - calendarAt > 24 * 60 * 60_000} satisfies PortalContext;
+    return {run: forced || !fresh, forced, timetable, calendarDue: Date.now() - calendarAt > 24 * 60 * 60_000,
+      accounts: message.source === 'vtop' && await accountsWanted()} satisfies PortalContext;
   }
   if (message.type === 'progress') {
-    await setPortal(message.source, {state: message.state, message: message.message?.slice(0, 300)});
-    if (message.state !== 'reading') await finishTab(sender.tab.id, message.state === 'signed_out', message.source);
+    await setPortal(message.source, {state: message.state, message: message.message?.slice(0, 300) ?? (message.state === 'signed_out' ? await signInHint(message.source) : undefined)});
+    if (message.state !== 'reading') {
+      await finishTab({...sender.tab, url: sender.url}, message.state === 'signed_out', message.source, message.forced === true);
+      if (message.source === 'vtop') void afterVtop();
+    }
     return {};
   }
+  if (message.type === 'login') {
+    if (message.first) {
+      const assist = (await working()).signInTab === sender.tab.id;
+      if (assist) await chrome.storage.session.remove('signInTab');
+      return {assist} satisfies LoginReply;
+    }
+    const login = token ? await vault.read(message.source).catch(() => undefined) : undefined;
+    return {login: login && {username: login.username, password: login.password}} satisfies LoginReply;
+  }
+  if (message.type === 'accounts') { if (token && host === 'vtopcc.vit.ac.in') await keepAccounts(message.accounts); return {}; }
   if (!token) return {};
   if (message.upload.source !== message.source || message.upload.host !== host) return {};
   await save(message.source, host, message.upload, token, message.timetable);
-  await finishTab(sender.tab.id, false, message.source);
+  await finishTab(sender.tab, false, message.source);
+  if (message.source === 'vtop') void afterVtop();
   return {};
+}
+/** Only for a student who already saves sign-ins here. */
+async function accountsWanted() {
+  const {state, saved: logins} = await vault.status(), {rejected = []} = await saved();
+  return state === 'open' && !!logins.vtop && (['lms', 'vitol'] as const).some(source => !logins[source] || rejected.includes(source));
+}
+async function keepAccounts(accounts: Extract<PortalMessage, {type: 'accounts'}>['accounts']) {
+  for (const source of ['lms', 'vitol'] as const) {
+    const account = accounts[source], known = await vault.read(source).catch(() => undefined);
+    if (!account || sourceOf(account.host) !== source || (known && (!known.published || (known.username === account.username && known.password === account.password)))) continue;
+    // A portal that could not be opened a moment ago can be opened now.
+    await chrome.storage.session.set({afterVtop: true});
+    await vault.save(source, {username: account.username, password: account.password, host: account.host, published: true}).catch(() => {});
+    await exclusive(async () => chrome.storage.local.set({rejected: ((await saved()).rejected ?? []).filter(item => item !== source)}));
+  }
 }
 
 async function onControl(message: ControlMessage) {

@@ -1,21 +1,29 @@
+import type {PortalAccount} from '../../src/connectors/vtop/vtopPortalCredentials.js';
+import type {PortalLogin, VaultStatus} from '../../src/vault/credentialVault.js';
 import type {CompanionUpload} from '../../src/companion/types.js';
 import type {VerifiedTimetable} from '../../src/connectors/types.js';
 
 export type Source = 'vtop' | 'lms' | 'vitol';
 export type PortalState = 'synced' | 'partial' | 'signed_out' | 'failed' | 'reading';
 export interface PortalStatus {state: PortalState; at: number; syncedAt?: number; count?: number; message?: string}
-export interface ConnectStatus {linked: boolean; portals: Partial<Record<Source, PortalStatus>>}
+/** `vault` tells CATlas only whether sign-ins are saved, never for whom. */
+export interface ConnectStatus {linked: boolean; vault: VaultStatus['state']; portals: Partial<Record<Source, PortalStatus>>}
 
 /** Sent by a portal page to the background worker. */
 export type PortalMessage =
   | {type: 'context'; source: Source}
-  | {type: 'progress'; source: Source; state: 'signed_out' | 'failed' | 'reading'; message?: string}
+  | {type: 'progress'; source: Source; state: 'signed_out' | 'failed' | 'reading'; message?: string; forced?: boolean}
+  /** The sign-in form is on screen: ask for the login to put into it. */
+  | {type: 'login'; source: Source; /** This is VTOP's first page, not the form itself. */ first?: boolean}
+  | {type: 'accounts'; source: 'vtop'; accounts: PortalAccounts}
   | {type: 'upload'; source: Source; upload: CompanionUpload; timetable?: VerifiedTimetable};
 /** Sent by the popup or by the CATlas page. */
 export type ControlMessage = {type: 'status'} | {type: 'sync'} | {type: 'pair'; code: string} | {type: 'unlink'};
 /** Sent by the worker to its own background page. */
-export interface OffscreenRequest {type: 'offscreen-read'; source: 'lms' | 'vitol'; host: string; timetable?: VerifiedTimetable}
-export interface PortalContext {run: boolean; forced?: boolean; calendarDue?: boolean; timetable?: VerifiedTimetable}
+export interface OffscreenRequest {type: 'offscreen-read'; source: 'lms' | 'vitol'; host: string; timetable?: VerifiedTimetable; login?: Pick<PortalLogin, 'username' | 'password'>}
+export type PortalAccounts = Partial<Record<'lms' | 'vitol', PortalAccount>>;
+export interface LoginReply {login?: Pick<PortalLogin, 'username' | 'password'>; /** CATlas opened this tab, so it may go on from VTOP's first page to the student form. */ assist?: boolean}
+export interface PortalContext {run: boolean; forced?: boolean; calendarDue?: boolean; /** VTOP's page with the LMS and VITOL accounts is wanted. */ accounts?: boolean; timetable?: VerifiedTimetable}
 
 export const send = <T>(message: PortalMessage | ControlMessage) => chrome.runtime.sendMessage(message) as Promise<T>;
 export const portalUrls = {
