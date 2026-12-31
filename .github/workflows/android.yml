@@ -3,10 +3,31 @@ on:
   push:
     branches: [android-app]
 permissions:
-  contents: read
+  contents: write
 jobs:
-  probe:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - run: |
-          ls -l /dev/kvm; echo "::notice title=probe::kvm $(test -e /dev/kvm && echo yes) sdk $ANDROID_HOME"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci && npm run build
+      - name: Start an Android 13 phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          yes | $tools/sdkmanager --install emulator platform-tools 'system-images;android-33;google_apis;x86_64' > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo no | $tools/avdmanager create avd -n phone -k 'system-images;android-33;google_apis;x86_64' -d pixel_5
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > /tmp/emulator.log 2>&1 &
+          timeout 600 $ANDROID_HOME/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - name: Use the app
+        run: python3 tests/e2e/android_e2e.py
+      - name: Publish the results
+        if: always()
+        run: |
+          mkdir -p /tmp/android-shots && cd /tmp/android-shots && cp /tmp/emulator.log . || true
+          git init -q -b android-test-results && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm "Android test results"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-test-results

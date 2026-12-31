@@ -25,6 +25,7 @@ import {officialVtopUrl} from './vtop.js';
 import {formatRelativeAge} from './format.js';
 import {LinkPhoneModal} from './components/LinkPhoneModal.js';
 import type {ScreenId} from './types.js';
+import {inAndroidApp,linkApp} from './connect.js';
 
 const academic=[
   {id:'dashboard',label:'Home',icon:LayoutDashboard},
@@ -59,8 +60,11 @@ export function App() {
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
   const [blockedLoginTarget,setBlockedLoginTarget]=useState<'vtop'|'all'|null>(null);
   const showLogin=loginTarget!==null;
+  const syncSourceRef=useRef<((source:'vtop'|'all')=>Promise<void>)|null>(null);
   const openSyncLogin=useCallback((syncAll=false)=>{
     setBlockedLoginTarget(null);
+    // The app opens VIT's own sign-in page itself.
+    if (inAndroidApp()) { void syncSourceRef.current?.(syncAll?'all':'vtop'); return; }
     setLoginTarget(syncAll?'all':'vtop');
   },[]);
   const openLogin=useCallback(()=>openSyncLogin(true),[openSyncLogin]);
@@ -68,7 +72,8 @@ export function App() {
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const toast=useRef<HTMLDivElement>(null);
   const toastTimer=useRef<number|undefined>(undefined);
-  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
+  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncSource,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
+  syncSourceRef.current=syncSource;
   const lastCaptchaPrompt=useRef(captchaPromptCount);
   useEffect(()=>{
     if (captchaPromptCount>lastCaptchaPrompt.current) {
@@ -110,6 +115,7 @@ export function App() {
   const startWorkspace=useCallback(async()=>{
     const response=await fetch('/api/v1/workspaces',{method:'POST'}).catch(()=>null);
     if (response?.ok) await refreshData();
+    if (response?.ok && inAndroidApp()) { navigateTo('dashboard'); await syncSourceRef.current?.('all'); return; }
     navigateTo(response?.ok ? 'sources' : 'landing');
   },[navigateTo,refreshData]);
   const installButton=appInstall.installed ? null : (
@@ -235,7 +241,7 @@ export function App() {
         setBlockedLoginTarget(loginTarget);
         setLoginTarget(null);
       }}/>
-    {linkCode!==null && <LinkPhoneModal open initialCode={linkCode} replacing={isAuthenticated} onClose={()=>setLinkCode(null)} onLinked={async()=>{await refreshData();navigateTo('dashboard');}}/>}
+    {linkCode!==null && <LinkPhoneModal open initialCode={linkCode} replacing={isAuthenticated} onClose={()=>setLinkCode(null)} onLinked={async()=>{if(inAndroidApp())await linkApp().catch(()=>{});await refreshData();navigateTo('dashboard');}}/>}
     {feedbackMessage && <div ref={toast} className="workspace-toast" data-tone={feedbackMessage.type}
       onMouseLeave={scheduleToastDismiss}
       onBlur={event=>{

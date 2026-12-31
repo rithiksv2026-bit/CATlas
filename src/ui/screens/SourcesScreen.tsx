@@ -10,6 +10,7 @@ import {
 import { Button } from '../components/Button.js';
 import { Modal } from '../components/Modal.js';
 import { PasswordInput } from '../components/PasswordInput.js';
+import {inAndroidApp} from '../connect.js';
 import { ConnectPanel } from '../components/ConnectPanel.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 import { formatIstTime, formatIstDateTime } from '../format.js';
@@ -177,6 +178,8 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
       </div>
 
       <ConnectPanel/>
+      {/* The app reads each portal itself, so the server sign-in forms below are for browsers only. */}
+      {!inAndroidApp() && <>
       <div className="workspace-source-guidance">
         <Lock size={17} aria-hidden="true"/>
         <p>No laptop? Connect a portal directly below. LMS and VITOL work on their own, without VTOP. CATlas keeps an encrypted portal session, never your password.</p>
@@ -435,6 +438,7 @@ export function SourcesScreen({onOpenVtop}:{onOpenVtop:(syncAll?:boolean)=>void}
         </form>
       </Modal>
       {!vitolLogin&&!publishedOpen&&vitolMessage&&<p role="status" className="workspace-note">{vitolMessage}</p>}
+      </>}
     </div>
   );
 };

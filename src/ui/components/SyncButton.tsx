@@ -7,6 +7,7 @@ import {Modal} from './Modal.js';
 import {LastSuccessfulSync} from './LastSuccessfulSync.js';
 import {formatIstTime} from '../format.js';
 import {isVisibleOfficialExam} from '../../domain/examVisibility.js';
+import {inAndroidApp, useReading} from '../connect.js';
 
 const options = [
   {id:'all', label:'All', description:'VTOP, LMS and VITOL', Icon:RefreshCw},
@@ -32,7 +33,24 @@ function formatCount(count: number, singular: string, plural: string, empty: str
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-export function SyncButton({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)=>void}){
+export function SyncButton(props:{onReconnectVtop:(syncAll?:boolean)=>void}){
+  return inAndroidApp() ? <AppSyncButton/> : <SyncPicker {...props}/>;
+}
+
+/** In the Android app one tap is the whole sync, so there is nothing to pick. */
+function AppSyncButton() {
+  const {syncSource, isOffline} = useApp();
+  const reading = useReading();
+  const [starting, setStarting] = useState(false);
+  const busy = reading || starting;
+  return <Button size="sm" variant="primary" className="workspace-sync-button" disabled={isOffline || busy}
+    leftIcon={<RefreshCw className={busy ? 'w-4 h-4 motion-safe:animate-spin' : 'w-4 h-4'} aria-hidden="true"/>}
+    onClick={() => { setStarting(true); void syncSource('all').finally(() => setStarting(false)); }}>
+    <span aria-live="polite">{isOffline ? 'Offline' : busy ? 'Syncing…' : 'Sync'}</span>
+  </Button>;
+}
+
+function SyncPicker({onReconnectVtop}:{onReconnectVtop:(syncAll?:boolean)=>void}){
   const {syncSource,syncJob,sourceReports,currentUser,isOffline,syncInProgress,events = [],academicCalendar = [],academicCalendarByGroup = {}}=useApp();
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState<SyncSource|null>(null);
   const activeLabel = syncJob?.status === 'running' ? 'Syncing…' : 'Waiting to sync';

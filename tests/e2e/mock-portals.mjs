@@ -10,7 +10,7 @@ const vtopDate = offset => { const d = day(offset); return `${String(d.getUTCDat
 const SEM = 'CH20262705', CSRF = '11111111-2222-3333-4444-555555555555', SESSKEY = 'abc123XYZ9';
 const semesters = `<select name="semesterSubId" id="semesterSubId"><option value="">--Choose--</option><option value="${SEM}">Winter Semester 2026-27</option><option value="CH20262701">Fall Semester 2026-27</option></select>`;
 const shell = body => `<!doctype html><html><head><title>VTOP</title></head><body><input type="hidden" name="authorizedIDX" id="authorizedIDX" value="24TST0001"><input type="hidden" name="_csrf" value="${CSRF}"><p>Student Dashboard</p>${body}<a>Sign out</a></body></html>`;
-const login = `<!doctype html><html><head><title>VIT Chennai - VTOP</title></head><body><form id="vtopLoginForm" action="/vtop/login" method="post"><input type="hidden" name="_csrf" value="x"><input name="username"><input type="password" name="password"><div class="g-recaptcha"></div><button>Submit</button></form></body></html>`;
+const login = `<!doctype html><html><head><title>VIT Chennai - VTOP</title><meta name="viewport" content="width=device-width"></head><body><form id="vtopLoginForm" action="/vtop/login" method="post"><input type="hidden" name="_csrf" value="x"><input name="username"><input type="password" name="password"><div class="g-recaptcha"></div><button style="font-size:30px">Submit</button></form></body></html>`;
 const courses = [['CH1001', 'TEST1001', 'Fictional Physics', 'A1+TA1', 'IRIS EXAMPLE - SENSE'], ['CH1002', 'TEST1002', 'Imaginary Algebra', 'B1+TB1', 'OMAR SAMPLE - SAS']];
 const log = [];
 let vtopRequests = 0;
@@ -18,7 +18,7 @@ let vtopRequests = 0;
 function vtop(req, res, url, body) {
   const signedIn = /(?:^|; )JSESSIONID=ok/.test(req.headers.cookie || '');
   const page = (html, status = 200, headers = {}) => { res.writeHead(status, {'Content-Type': 'text/html', ...headers}); res.end(html); };
-  if (url.pathname === '/vtop/open/page') return page('<!doctype html><title>VTOP</title><h1>VTOP</h1><a>Student</a>');
+  if (url.pathname === '/vtop/open/page') return page('<!doctype html><title>VTOP</title><meta name="viewport" content="width=device-width"><h1>VTOP</h1><p><a style="font-size:30px" href="/vtop/login">Student</a></p>');
   if (url.pathname === '/vtop/login') {
     if (req.method === 'POST') return page('', 302, {'Set-Cookie': 'JSESSIONID=ok; Path=/; Secure; HttpOnly; SameSite=Lax', Location: '/vtop/content'});
     return page(login);
@@ -46,7 +46,8 @@ function moodle(req, res, url, body, host) {
   const lms = host === 'lms.vit.ac.in', type = lms ? 'assign' : 'quiz';
   const signedIn = /MoodleSession=ok/.test(req.headers.cookie || '');
   const page = (html, status = 200, headers = {}) => { res.writeHead(status, {'Content-Type': 'text/html', ...headers}); res.end(html); };
-  if (url.pathname === '/login/index.php') return page('<!doctype html><title>Log in</title><form action="/login/index.php"><input name="logintoken" value="t"><input name="username"><input type="password" name="password"></form>');
+  if (url.pathname === '/login/index.php' && req.method === 'POST') return page('', 303, {'Set-Cookie': 'MoodleSession=ok; Path=/; Secure; HttpOnly', Location: '/my/'});
+  if (url.pathname === '/login/index.php') return page('<!doctype html><title>Log in</title><meta name="viewport" content="width=device-width"><form method="post" action="/login/index.php"><input name="logintoken" value="t"><input name="username"><input type="password" name="password"><p><button style="font-size:30px">Log in</button></p></form>');
   if (url.pathname === '/signin-for-test') return page('', 302, {'Set-Cookie': 'MoodleSession=ok; Path=/; Secure; HttpOnly', Location: '/my/'});
   if (!signedIn) return page('', 303, {Location: '/login/index.php'});
   const wrap = (html, id = 'page-my-index') => `<!doctype html><html><head><script>M={};M.cfg = {"wwwroot":"https://${host}","sesskey":"${SESSKEY}","userId":4242};</script></head><body id="${id}">${html}</body></html>`;

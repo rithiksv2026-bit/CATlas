@@ -42,9 +42,17 @@
       "dest": "/api/backend?__catalystRoute=$1"
     },
     {
-      "src": "^/(catlas-reader\\.js|catlas-version\\.json|sw\\.js|manifest\\.webmanifest)$",
+      "src": "^/(catlas-reader\\.js|catlas-app-reader\\.js|catlas\\.apk|catlas-version\\.json|sw\\.js|manifest\\.webmanifest)$",
       "headers": {
         "Cache-Control": "no-store, max-age=0, must-revalidate"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/catlas\\.apk$",
+      "headers": {
+        "Content-Type": "application/vnd.android.package-archive",
+        "Content-Disposition": "attachment; filename=\"CATlas.apk\""
       },
       "continue": true
     },

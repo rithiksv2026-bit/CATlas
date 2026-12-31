@@ -20,7 +20,8 @@
     "api:build": "tsc",
     "api:start": "node --env-file-if-exists=.env dist/server.js",
     "build:extension": "node scripts/build-extension.mjs",
-    "test:extension": "npm run build && python3 tests/e2e/extension_e2e.py"
+    "test:extension": "npm run build && python3 tests/e2e/extension_e2e.py",
+    "build:android": "bash scripts/build-android.sh"
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^6.0.2",

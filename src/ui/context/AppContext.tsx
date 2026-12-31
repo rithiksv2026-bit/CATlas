@@ -17,7 +17,7 @@ import {
   AppUser
 } from '../types.js';
 
-import { connectInstalled, listenToConnect, requestConnectSync } from '../connect.js';
+import {connectInstalled, describeSync, inAndroidApp, listenToConnect, requestConnectSync, syncApp, unlinkApp} from '../connect.js';
 import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../domain/classrooms.js';
 
 type SyncJobView = {id:string; source:string; status:string; message?:string; automatic?:boolean; results?:import('../../connectors/syncResult.js').SourceSyncResults};
@@ -341,7 +341,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const seen = new Map<string, number>();
     let timer: number | undefined;
-    const stop = listenToConnect(({status}) => {
+    const stop = listenToConnect(({type, status, outcome}) => {
+      if (type === 'sync-finished' && outcome) { setFeedbackMessage(describeSync(outcome)); void refreshData(); return; }
       if (!status) return;
       const first = seen.size === 0;
       let changed = false;
@@ -462,6 +463,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string) => {
     if (!navigator.onLine || syncLock.current || syncJobRef.current) return;
+    if (inAndroidApp()) {
+      try { await syncApp(source === 'all' ? undefined : [source]); }
+      catch (error) { setFeedbackMessage({text: error instanceof Error ? error.message : 'Could not start the sync. Try again.', type: 'warning'}); }
+      return;
+    }
     // Portals that were read by the extension are refreshed by it, in this browser.
     const wanted = source === 'all' ? Object.values(sourceReports) : [sourceReports[source]];
     if (!semesterId && connectInstalled() && wanted.some(report => report?.connectionMethod === 'companion')) {
@@ -727,6 +733,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : {method:'POST'});
       if (!response.ok) throw new Error('Server did not confirm logout');
       if (subscription) await subscription.unsubscribe().catch(()=>false);
+      unlinkApp();
       forgetWorkspace();
       setFeedbackMessage({ text: 'Signed out. Sign in to VTOP again to reconnect.', type: 'info' });
       navigateTo('landing');

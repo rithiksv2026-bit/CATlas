@@ -29,6 +29,8 @@ const entry = name => path.join(source, 'src', name + '.ts');
 await build({...options, entryPoints: ['background', 'bridge', 'moodle', 'offscreen', 'popup', 'vtop'].map(entry), outdir: out});
 // The phone bookmark loads this file from CATlas into the portal page that the student is signed in to.
 await build({...options, entryPoints: [entry('reader')], minify: true, outfile: path.join(root, process.env.CATLAS_EXTENSION_OUT ? 'public/dist' : 'pwa', 'catlas-reader.js')});
+// The Android app runs this file in its own portal window. The first line lets the app tell it from an error page.
+await build({...options, banner: {js: '/*catlas-app-reader:1*/' + options.banner.js}, entryPoints: [entry('app')], minify: true, outfile: path.join(root, process.env.CATLAS_EXTENSION_OUT ? 'public/dist' : 'pwa', 'catlas-app-reader.js')});
 const manifest = JSON.parse(readFileSync(path.join(source, 'manifest.json'), 'utf8'));
 manifest.host_permissions = [...new Set([...manifest.host_permissions, ...origins.map(origin => origin.replace(/:\d+$/, '') + '/*')])];
 manifest.content_scripts.find(script => script.js[0] === 'bridge.js').matches = origins.map(origin => origin.replace(/:\d+$/, '') + '/*');

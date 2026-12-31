@@ -1,5 +1,6 @@
 import React, {useEffect,useState} from 'react';
 import {Button} from './Button.js';
+import {inAndroidApp, listenToConnect, requestReminders, testReminder, type AppReminders} from '../connect.js';
 import {defaultPushPreferences,readPushPreferences,type AcademicPushPreferences} from '../../domain/pushPreferences.js';
 
 export async function currentExamSubscription() {
@@ -12,7 +13,29 @@ function deviceAction(endpoint:string,action:'status'|'disable'|'test') {
     body:JSON.stringify({endpoint,action})});
 }
 
-export function ExamPushSettings() {
+export function ExamPushSettings() { return inAndroidApp() ? <AppReminderSettings/> : <WebPushSettings/>; }
+
+/** The Android app plans its own reminders, so they work without internet. */
+function AppReminderSettings() {
+  const [state,setState]=useState<AppReminders>();
+  useEffect(()=>{
+    const stop=listenToConnect(message=>{if(message.type==='reminders'&&message.reminders)setState(message.reminders);});
+    const ask=()=>{if(!document.hidden)requestReminders();};
+    ask();
+    document.addEventListener('visibilitychange',ask);
+    return ()=>{stop();document.removeEventListener('visibilitychange',ask);};
+  },[]);
+  const on=!!state?.on&&state.allowed;
+  return <section className="workspace-panel" aria-labelledby="exam-push-heading">
+    <h2 id="exam-push-heading" className="font-semibold">Reminders on this phone</h2>
+    <p className="workspace-note">Exams: one day and one hour before. Assignments: one day and two hours before. Quizzes: two hours and 30 minutes before they close. They work with CATlas closed and without internet. Your phone can deliver them a few minutes late to save battery.</p>
+    <label className="catlas-checkbox-label"><input type="checkbox" checked={on} disabled={!state} onChange={event=>requestReminders(event.target.checked)}/><span>Remind me</span></label>
+    {state?.on&&!state.allowed&&<p role="status">Notifications are blocked for CATlas. Turn on Remind me to allow them.</p>}
+    {on&&<Button variant="outline" className="justify-self-start" onClick={testReminder}>Send a test reminder</Button>}
+  </section>;
+}
+
+function WebPushSettings() {
   const supported='serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const [registration,setRegistration]=useState<ServiceWorkerRegistration>();
   const [existingSubscription,setExistingSubscription]=useState<PushSubscription>();

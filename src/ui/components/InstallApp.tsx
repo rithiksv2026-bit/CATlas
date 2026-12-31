@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Modal} from './Modal.js';
+import {inAndroidApp} from '../connect.js';
 
 type BrowserInstallPrompt = Event & {
   prompt: () => Promise<unknown>;
@@ -7,7 +8,7 @@ type BrowserInstallPrompt = Event & {
 };
 
 function isInstalledWindow() {
-  return (navigator as Navigator & {standalone?: boolean}).standalone === true ||
+  return inAndroidApp() || (navigator as Navigator & {standalone?: boolean}).standalone === true ||
     window.matchMedia?.('(display-mode: standalone)').matches === true;
 }
 
@@ -36,7 +37,8 @@ export function useAppInstall() {
 
   const install = async () => {
     const pending = prompt.current;
-    if (!pending) {
+    // Android has a CATlas app that syncs in one tap, so offer that first.
+    if (!pending || currentDevice() === 'android') {
       setShowInstructions(true);
       return;
     }
@@ -74,9 +76,9 @@ const installSteps = {
     <>Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</>,
   ],
   android: [
-    <>Open this page in <strong>Chrome</strong>.</>,
-    <>Tap the browser menu <strong>⋮</strong>, then <strong>Install app</strong> or <strong>Add to Home screen</strong>.</>,
-    <>Confirm to add CATlas to your home screen.</>,
+    <><a className="connect-download" href="/catlas.apk" download>Download CATlas for Android</a></>,
+    <>Open the downloaded file. If your phone asks, allow your browser to install apps.</>,
+    <>Tap <strong>Install</strong>, open CATlas and tap <strong>Sync my schedule</strong>.</>,
   ],
   computer: [
     <>In <strong>Chrome or Edge</strong>, choose the install icon in the address bar or the install option in the browser menu.</>,

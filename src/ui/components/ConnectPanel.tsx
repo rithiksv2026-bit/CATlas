@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {Bookmark, Download, Laptop, Smartphone, Trash2} from 'lucide-react';
 import {Button} from './Button.js';
-import {createPairingCode, formatCode, requestConnectSync, useConnect, type ConnectSource} from '../connect.js';
+import {androidAppOutdated, createPairingCode, formatCode, inAndroidApp, requestConnectSync, useConnect, type ConnectSource, type ConnectStatus} from '../connect.js';
 import {formatRelativeAge} from '../format.js';
 import {useApp} from '../context/AppContext.js';
 
@@ -33,7 +33,7 @@ function PhoneBookmark({onCreated}: {onCreated: () => Promise<void>}) {
     <Bookmark size={20} aria-hidden="true"/>
     <div>
       <h3>Only have a phone?</h3>
-      <p>Use a CATlas bookmark. You sign in to VTOP in your phone's browser, tap the bookmark, and your exams are saved here. It works with reCAPTCHA because you complete it yourself.</p>
+      <p>On Android, <a className="connect-download" href="/catlas.apk" download>get the CATlas app</a>. It has one Sync button and no bookmark. On iPhone, use a CATlas bookmark: you sign in to VTOP in your phone's browser, tap the bookmark, and your exams are saved here. It works with reCAPTCHA because you complete it yourself.</p>
       {!address ? <Button size="sm" variant="outline" onClick={() => void create()}>Make my bookmark</Button> : <>
         <ol className="connect-steps">
           <li><strong>Copy the bookmark address</strong><Button size="sm" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy address'}</Button></li>
@@ -70,19 +70,56 @@ function PhoneLink() {
   return <div className="connect-phone">
     <Smartphone size={20} aria-hidden="true"/>
     <div>
-      <h3>Open on your phone</h3>
-      {!code && <p>Scan once and your phone shows the same schedule, with nothing to sign in to.</p>}
+      <h3>{inAndroidApp() ? 'Open on another device' : 'Open on your phone'}</h3>
+      {!code && <p>Scan once and the other device shows the same schedule, with nothing to sign in to.</p>}
       {code && <div className="connect-code">
         {image && <img src={image} width="168" height="168" alt="QR code that opens this schedule on a phone"/>}
         <p>Scan with your phone's camera, or enter <strong className="connect-code-text">{formatCode(code.code)}</strong> on its CATlas start page. Works once, for ten minutes. Anyone with this code can open your schedule.</p>
       </div>}
       {error && <p role="alert" className="connect-error">{error}</p>}
-      {!code && <Button size="sm" variant="outline" onClick={() => void create()}>Show phone code</Button>}
+      {!code && <Button size="sm" variant="outline" onClick={() => void create()}>{inAndroidApp() ? 'Show code' : 'Show phone code'}</Button>}
     </div>
   </div>;
 }
 
-export function ConnectPanel() {
+/** What the extension or the Android app last read from each portal. */
+function PortalList({status, action}: {status: ConnectStatus | null; action: (id: ConnectSource, name: string, url: string) => React.ReactNode}) {
+  return <ul className="connect-portals">
+    {portals.map(({id, name, url}) => {
+      const portal = status?.portals[id];
+      return <li key={id} data-source={id}>
+        <strong>{name}</strong>
+        <span role="status">{!portal ? 'Not read yet' : portal.state === 'reading' ? 'Reading…'
+          : portal.state === 'signed_out' ? 'Signed out' : portal.state === 'failed' ? portal.message ?? 'Could not be read'
+          : `${portal.count ?? 0} ${portal.count === 1 ? 'item' : 'items'}, ${formatRelativeAge(portal.syncedAt ?? portal.at)}`}</span>
+        {action(id, name, url)}
+      </li>;
+    })}
+  </ul>;
+}
+
+function AppPanel() {
+  const {isOffline, syncSource} = useApp();
+  const {status} = useConnect();
+  const reading = portals.some(({id}) => status?.portals[id]?.state === 'reading' && Date.now() - status.portals[id]!.at < 240_000);
+  return <section className="workspace-panel connect-panel" aria-labelledby="connect-title">
+    <div className="connect-head">
+      <span className="workspace-icon"><Smartphone size={20} aria-hidden="true"/></span>
+      <div>
+        <h2 id="connect-title">Your portals</h2>
+        <p>When a portal needs you to sign in, CATlas opens VIT's own page. Your password goes only to VIT.</p>
+      </div>
+    </div>
+    <PortalList status={status} action={(id, name) => <Button size="sm" variant="outline" disabled={reading || isOffline} aria-label={`Sync ${name}`} onClick={() => void syncSource(id)}>Sync</Button>}/>
+    <p className="connect-auto">While a portal keeps you signed in, CATlas checks it about every hour by itself.</p>
+    {androidAppOutdated() && <p>A newer CATlas app is ready. <a className="connect-download" href="/catlas.apk">Download the update</a></p>}
+    <PhoneLink/>
+  </section>;
+}
+
+export function ConnectPanel() { return inAndroidApp() ? <AppPanel/> : <BrowserPanel/>; }
+
+function BrowserPanel() {
   const {isOffline} = useApp();
   const {installed, status, linking, error, link} = useConnect();
   const [devices, setDevices] = useState<Device[]>([]);
@@ -111,20 +148,11 @@ export function ConnectPanel() {
     </div>
 
     {linked ? <>
-      <ul className="connect-portals">
-        {portals.map(({id, name, url}) => {
-          const portal = status?.portals[id];
-          return <li key={id} data-source={id}>
-            <strong>{name}</strong>
-            <span role="status">{!portal ? 'Not read yet' : portal.state === 'reading' ? 'Reading…'
-              : portal.state === 'signed_out' ? 'Signed out' : portal.state === 'failed' ? portal.message ?? 'Could not be read'
-              : `${portal.count ?? 0} ${portal.count === 1 ? 'item' : 'items'}, ${formatRelativeAge(portal.syncedAt ?? portal.at)}`}</span>
-            {portal && (portal.state === 'signed_out' || portal.state === 'failed') &&
-              <a className="workspace-text-link" href={url} target="_blank" rel="noopener noreferrer">Sign in to {name}</a>}
-          </li>;
-        })}
-      </ul>
-      <Button size="sm" isLoading={reading} disabled={reading || isOffline} onClick={requestConnectSync}>Sync from this browser</Button>
+      <PortalList status={status} action={(id, name, url) => {
+        const state = status?.portals[id]?.state;
+        return (state === 'signed_out' || state === 'failed') && <a className="workspace-text-link" href={url} target="_blank" rel="noopener noreferrer">Sign in to {name}</a>;
+      }}/>
+      <Button size="sm" isLoading={reading} disabled={reading || isOffline} onClick={() => requestConnectSync()}>Sync from this browser</Button>
       <p className="connect-auto">LMS and VITOL refresh by themselves about every 45 minutes while your browser is running. VTOP refreshes while a signed-in VTOP tab is open.</p>
     </> : installed ? <div className="connect-actions">
       <Button isLoading={linking} disabled={linking || isOffline} onClick={() => void link()}>Link this browser</Button>
