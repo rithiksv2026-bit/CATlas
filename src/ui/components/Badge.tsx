@@ -1,44 +1,13 @@
 import React from 'react';
-import './ui.css';
 
-const Check = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M5 12l5 5 9-10" />
-  </svg>
-);
-
-const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
-
-export interface ProvenanceBadgeProps {
-  provenance: string;
-  verified?: boolean;
-  size?: 'sm' | 'md' | 'lg' | string;
+const NAMES: Record<string, string> = {vtop: 'VTOP', lms: 'LMS', vitol: 'VITOL', academic: 'Academic calendar', room: 'Classroom', personal: 'Personal'};
+/** Where something came from: always a colour together with its name. */
+export function SourceMark({source}: {source: string}) {
+  return <span className="source" data-line={source}>{NAMES[source] ?? source}</span>;
 }
 
-export function ProvenanceBadge({ provenance, verified = false, size }: ProvenanceBadgeProps) {
-  const name = provenance.toLowerCase() === 'vtop' ? 'VTOP' : titleCase(provenance);
-  return (
-    <span className={`vx-badge ${verified ? 'vx-tone-info' : 'vx-tone-neutral'}`}>
-      {verified ? <Check /> : <span className="vx-dot" aria-hidden="true" />}
-      <span>{`${name} ${verified ? 'Official' : 'Unverified'}`}</span>
-    </span>
-  );
-}
-
-const STATUS_TONE: Record<string, string> = {
-  scheduled: 'info',
-  completed: 'ok',
-  postponed: 'warn',
-  rescheduled: 'warn',
-  cancelled: 'bad',
-};
-
-export function StatusBadge({ status, version }: { status: string; version?: number }) {
-  const tone = STATUS_TONE[status.toLowerCase()] ?? 'neutral';
-  return (
-    <span className={`vx-badge vx-tone-${tone}`}>
-      <span className="vx-dot" aria-hidden="true" />
-      <span>{titleCase(status)}{version ? ` (v${version})` : ''}</span>
-    </span>
-  );
+const TONES: Record<string, string> = {scheduled: 'info', completed: 'ok', postponed: 'warn', rescheduled: 'warn', cancelled: 'bad', 'awaiting verification': 'warn'};
+export function StatusBadge({status}: {status: string}) {
+  const text = status.toLowerCase();
+  return <span className="tag" data-tone={TONES[text]}>{text.charAt(0).toUpperCase() + text.slice(1)}</span>;
 }

@@ -1,5 +1,7 @@
 import type {AcademicCalendarEntry, AcademicCalendarGroup, AppUser, CanonicalEvent, ClassRoom, SourceHealth, SourceStatusReport} from './types.js';
 import type {PersonalEvent} from '../domain/classrooms.js';
+import type {VerifiedTimetable} from '../connectors/types.js';
+import type {StudyPlan} from '../domain/studyPlan.js';
 
 export const offlineScheduleKey = 'catalyst-offline-schedule-v1';
 
@@ -12,6 +14,8 @@ export interface SavedSchedule {
   academicCalendarByGroup?: Record<string, AcademicCalendarEntry[]>;
   health: Record<string, SourceHealth>;
   statusReports: Record<string, SourceStatusReport>;
+  timetable?: VerifiedTimetable;
+  studyPlans?: StudyPlan[];
   rooms?: ClassRoom[];
   personalEvents?: PersonalEvent[];
   savedAt?: number;
@@ -27,7 +31,7 @@ export function readOfflineSchedule(): SavedSchedule | undefined {
   } catch { /* Storage can be unavailable. */ }
 }
 
-export function saveOfflineSchedule({user, events, academicCalendar, academicCalendarGroups, academicCalendarGroupId, academicCalendarByGroup, health, statusReports, rooms, personalEvents, expiresAt}: SavedSchedule) {
+export function saveOfflineSchedule({user, events, academicCalendar, academicCalendarGroups, academicCalendarGroupId, academicCalendarByGroup, health, statusReports, timetable, studyPlans, rooms, personalEvents, expiresAt}: SavedSchedule) {
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
   try {
     const existing = readOfflineSchedule();
@@ -41,6 +45,8 @@ export function saveOfflineSchedule({user, events, academicCalendar, academicCal
       academicCalendarByGroup: academicCalendarByGroup && typeof academicCalendarByGroup === 'object' ? academicCalendarByGroup : {},
       health,
       statusReports,
+      timetable: timetable ?? undefined,
+      studyPlans: Array.isArray(studyPlans) ? studyPlans : [],
       rooms: Array.isArray(rooms) ? rooms : sameUser ? existing.rooms : undefined,
       personalEvents: Array.isArray(personalEvents) ? personalEvents : sameUser ? existing.personalEvents : undefined,
       savedAt: Date.now(),

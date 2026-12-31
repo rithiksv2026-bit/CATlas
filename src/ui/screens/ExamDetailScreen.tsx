@@ -1,76 +1,64 @@
 import React from 'react';
-import {ArrowLeft, CalendarDays, History, MapPin} from 'lucide-react';
+import {ArrowLeft} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
-import {ProvenanceBadge, StatusBadge} from '../components/Badge.js';
+import {StatusBadge} from '../components/Badge.js';
+import {Go} from '../components/Go.js';
 import {SeatingCard} from '../components/SeatingCard.js';
 import {DiffViewer} from '../components/DiffViewer.js';
+import {daysAway} from '../components/StopList.js';
+import {StudyList} from '../components/StudyList.js';
+import {clock, examName} from '../courses.js';
 import {getExamTiming, publishedExamSession} from '../../domain/examVisibility.js';
 
-const dateFormat = new Intl.DateTimeFormat('en-IN', {dateStyle:'long', timeZone:'UTC'});
+const dateFormat = new Intl.DateTimeFormat('en-IN', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
 
 export function ExamDetailScreen() {
-  const {events, changes, selectedEventId, navigateTo, isLoading} = useApp();
-  const exam = events.find(event=>event.id===selectedEventId && event.origin==='vtop');
-  const back = <button type="button" className="workspace-text-link justify-self-start" onClick={()=>navigateTo('exams')}>
-    <ArrowLeft size={17} aria-hidden="true"/> All exams
-  </button>;
-
-  if (!exam) return <div className="classroom-page max-w-3xl">
+  const {events, changes, selectedEventId, isLoading, timetable} = useApp();
+  const exam = events.find(event => event.id === selectedEventId && event.origin === 'vtop');
+  const back = <Go className="link justify-self-start" to="exams"><ArrowLeft size={16} aria-hidden="true"/>All exams</Go>;
+  if (!exam) return <div className="page">
     {back}
-    <section className="workspace-panel">
-      <h1>{isLoading ? 'Loading exam details…' : 'Exam unavailable'}</h1>
-      <p className="workspace-note">{isLoading ? 'Reading your saved schedule.' : 'This exam is no longer in your visible VTOP schedule.'}</p>
-    </section>
+    <div><h1>{isLoading ? 'Loading exam details…' : 'Exam unavailable'}</h1>
+      <p className="lead-sub">{isLoading ? 'Reading your saved schedule.' : 'This exam is no longer in your visible VTOP schedule.'}</p></div>
   </div>;
 
-  const timing = getExamTiming(exam);
-  const status = exam.status==='cancelled' ? 'cancelled'
-    : timing==='completed' ? 'completed'
-      : timing==='past' ? 'past exam'
-        : exam.status==='moved' ? 'rescheduled'
-          : exam.status==='unconfirmed_missing' ? 'awaiting verification' : 'scheduled';
-  const startDate = exam.startsOn && new Date(exam.startsOn + 'T00:00:00Z');
-  const startTime = exam.startsAt ? exam.startsAt + (exam.endsAt ? '–' + exam.endsAt : '') + ' IST' : 'Not published';
-  const reporting = exam.reportingAt ? exam.reportingAt + ' IST' : undefined;
-  const seatingAvailable = Boolean(exam.venue || exam.seatLocation || exam.seatNo);
-  const recordedChanges = changes.filter(change=>change.eventId===exam.id).map(change=>({
-    fieldName:change.fieldName, previousValue:change.oldValue || '', newValue:change.newValue || '', detectedAt:change.detectedAt,
-  }));
-
-  return <div className="classroom-page exam-detail-page max-w-3xl">
+  const timing = getExamTiming(exam), over = timing === 'past' || timing === 'completed';
+  const status = exam.status === 'cancelled' ? 'cancelled' : over ? 'completed' : exam.status === 'moved' ? 'rescheduled'
+    : exam.status === 'unconfirmed_missing' ? 'awaiting verification' : undefined;
+  const starts = exam.startsOn ? new Date(exam.startsOn + 'T00:00:00Z') : undefined;
+  const reporting = clock(exam.reportingAt);
+  const recorded = changes.filter(change => change.eventId === exam.id).map(change => ({
+    fieldName: change.fieldName, previousValue: change.oldValue || '', newValue: change.newValue || '', detectedAt: change.detectedAt}));
+  const onTimetable = timetable?.registrations.some(row => row.courseCode === exam.courseCode);
+  return <div className="page">
     {back}
-    <header className="classroom-hero">
-      <div className="classroom-hero-main">
-        <span className="classroom-hero-icon"><CalendarDays size={26} aria-hidden="true"/></span>
-        <div>
-          <p className="workspace-kicker">{exam.courseCode} · {exam.kind.toUpperCase()}</p>
-          <h1>{exam.courseTitle || exam.title}</h1>
-        </div>
+    <header className="page-head"><div>
+      <h1>{examName(exam)}{exam.courseTitle && exam.courseTitle !== exam.title ? `, ${exam.courseTitle}` : ''}</h1>
+      <p>{onTimetable ? <Go className="link" to="course-detail" params={{courseCode: exam.courseCode}}>{exam.courseCode}</Go> : exam.courseCode}
+        {exam.startsOn && !over && exam.status !== 'cancelled' ? `, ${daysAway(exam.startsOn).toLowerCase()}` : ''}</p>
+    </div>{status && <StatusBadge status={status}/>}</header>
+    {exam.status === 'cancelled' && exam.cancellationReason && <p className="notice" data-tone="bad">{exam.cancellationReason}</p>}
+    <section aria-label="Exam schedule"><dl className="facts">
+      <div><dt>Date</dt><dd>{starts && Number.isFinite(starts.getTime()) ? <time dateTime={exam.startsOn}>{dateFormat.format(starts)}</time> : 'Not published'}</dd></div>
+      <div><dt>Time</dt><dd>{exam.startsAt ? `${clock(exam.startsAt)}${exam.endsAt ? ` to ${clock(exam.endsAt)}` : ''}` : 'Not published'}</dd></div>
+      <div><dt>Report by</dt><dd>{reporting ?? 'Not published'}</dd></div>
+      <div><dt>Session</dt><dd>{publishedExamSession(exam.examSession)}</dd></div>
+    </dl></section>
+    <div className="split">
+      {over ? <p className="muted">This exam is over.</p> : <StudyList exam={exam}/>}
+      <div className="stack">
+        <section className="section" aria-labelledby="seating-heading">
+          <h2 id="seating-heading">Room and seat</h2>
+          {exam.venue || exam.seatLocation || exam.seatNo
+            ? <SeatingCard key={exam.id} venue={exam.venue || 'Not published'} row={exam.seatLocation || 'Not published'} seatNo={exam.seatNo || 'Not published'}
+              reportingTime={reporting} examSlot={exam.slot} session={exam.examSession ? publishedExamSession(exam.examSession) : undefined}/>
+            : <p className="muted">VTOP has not published a room or seat yet. Sync again closer to the exam.</p>}
+        </section>
+        <section className="section" aria-labelledby="exam-history">
+          <h2 id="exam-history">Changes</h2>
+          {recorded.length ? <DiffViewer changes={recorded}/> : <p className="muted">Nothing has changed since CATlas first saw this exam.</p>}
+        </section>
       </div>
-    </header>
-    <section className="workspace-panel" aria-label="Exam schedule">
-      <div className="flex flex-wrap items-center gap-2">
-        <ProvenanceBadge provenance="vtop" verified={exam.provenance==='official'}/>
-        <StatusBadge status={status}/>
-      </div>
-      {exam.status==='cancelled' && exam.cancellationReason && <p className="workspace-note">{exam.cancellationReason}</p>}
-      <dl className="exam-detail-metadata">
-        <div><dt>Date</dt><dd>{startDate && Number.isFinite(startDate.getTime()) ? <time dateTime={exam.startsOn}>{dateFormat.format(startDate)}</time> : 'Not published'}</dd></div>
-        <div><dt>Time</dt><dd>{startTime}</dd></div>
-        <div><dt>Session</dt><dd>{publishedExamSession(exam.examSession)}</dd></div>
-        <div><dt>Reporting time</dt><dd>{reporting ?? 'Not published'}</dd></div>
-      </dl>
-    </section>
-    <section className="workspace-panel" aria-labelledby="seating-heading">
-      <div className="classroom-panel-heading"><MapPin size={20} aria-hidden="true"/><h2 id="seating-heading">Venue and seating</h2></div>
-      {seatingAvailable ? <SeatingCard key={exam.id} venue={exam.venue || 'Not published'} row={exam.seatLocation || '—'}
-        seatNo={exam.seatNo || '—'} reportingTime={reporting} examSlot={exam.slot} session={exam.examSession ? publishedExamSession(exam.examSession) : undefined}/>
-        : <p className="workspace-note">Venue and seating details are unavailable for this exam.</p>}
-    </section>
-    <section className="workspace-panel" aria-labelledby="exam-history">
-      <div className="classroom-panel-heading"><History size={20} aria-hidden="true"/><h2 id="exam-history">Schedule changes</h2></div>
-      {recordedChanges.length ? <DiffViewer changes={recordedChanges}/>
-        : <p className="workspace-note">CATlas has no recorded changes for this exam.</p>}
-    </section>
+    </div>
   </div>;
 }

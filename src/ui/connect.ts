@@ -3,7 +3,7 @@ import {useCallback, useEffect, useState} from 'react';
 /** The page's side of the CATlas Connect extension (extension/src/bridge.ts). */
 export type ConnectSource = 'vtop' | 'lms' | 'vitol';
 export interface ConnectPortal {state: 'synced' | 'partial' | 'signed_out' | 'failed' | 'reading'; at: number; syncedAt?: number; count?: number; message?: string}
-export interface ConnectStatus {linked: boolean; portals: Partial<Record<ConnectSource, ConnectPortal>>}
+export interface ConnectStatus {linked: boolean; vault?: 'empty' | 'open' | 'locked'; portals: Partial<Record<ConnectSource, ConnectPortal>>}
 
 export const connectInstalled = () => Boolean(document.documentElement.dataset.catlasConnect);
 const post = (message: object) => window.postMessage({to: 'catlas-connect', ...message}, window.location.origin);

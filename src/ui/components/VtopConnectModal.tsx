@@ -4,7 +4,9 @@ import { Modal } from './Modal.js';
 import { Button } from './Button.js';
 import { PasswordInput } from './PasswordInput.js';
 import { officialVtopUrl } from '../vtop.js';
-import { Loader2, ShieldCheck } from 'lucide-react';
+import { PinUnlock } from './PinUnlock.js';
+import { signIns, useSignIns } from '../savedSignIns.js';
+import { Loader2 } from 'lucide-react';
 
 interface BrowserPasswordCredential extends Credential {
   readonly password: string;
@@ -52,6 +54,27 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const [captchaImage, setCaptchaImage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const saved = useSignIns();
+  // The username of the sign-in that was filled from this device. While it is set, only the CAPTCHA is asked for.
+  const [filled, setFilled] = useState<string | null>(null);
+  const [remember, setRemember] = useState(true);
+
+  const fill = (form: HTMLFormElement, login: {username: string; password: string}) => {
+    const usernameInput = form.elements.namedItem('username'), passwordInput = form.elements.namedItem('password');
+    if (!(usernameInput instanceof HTMLInputElement) || !(passwordInput instanceof HTMLInputElement)) return false;
+    usernameInput.value = login.username;
+    passwordInput.value = login.password;
+    setUsername(login.username);
+    captchaInputRef.current?.focus();
+    return true;
+  };
+  /** Resolves to true when this device had a sign-in to use. */
+  const fillFromDevice = async (form: HTMLFormElement | null) => {
+    const login = await signIns().read('vtop').catch(() => undefined);
+    if (!login || !form || signInForm.current !== form || !fill(form, login)) return false;
+    setFilled(login.username);
+    return true;
+  };
 
   const prepareSignIn = async (clearError = true) => {
     if (loginInProgress.current) return;
@@ -76,18 +99,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }
   };
 
-  const fillSavedCredential = (form: HTMLFormElement, saved: BrowserPasswordCredential | null) => {
-    const usernameInput = form.elements.namedItem('username');
-    const passwordInput = form.elements.namedItem('password');
-    if (saved?.type === 'password' && usernameInput instanceof HTMLInputElement && passwordInput instanceof HTMLInputElement) {
-      usernameInput.value = saved.id;
-      passwordInput.value = saved.password;
-      setUsername(saved.id);
-      setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
-      captchaInputRef.current?.focus();
-      return true;
-    }
-    return false;
+  const fillSavedCredential = (form: HTMLFormElement, credential: BrowserPasswordCredential | null) => {
+    if (credential?.type !== 'password' || !fill(form, {username: credential.id, password: credential.password})) return false;
+    setPasswordManagerMessage('Saved sign-in filled. Complete the VTOP check to continue.');
+    return true;
   };
 
   useEffect(() => {
@@ -98,6 +113,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       setIsChoosingPassword(false);
       setPasswordManagerMessage('');
       setErrorMessage(null);
+      setFilled(null);
+      setRemember(true);
       const form = signInForm.current;
       const usernameInput = form?.elements.namedItem('username');
       if (usernameInput instanceof HTMLInputElement && !usernameInput.value) {
@@ -106,19 +123,19 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       setUsername(usernameInput instanceof HTMLInputElement && usernameInput.value ? usernameInput.value : initialUsername);
       void prepareSignIn();
 
-      const manager = browserPasswordManager();
-      if (manager && form) {
-        void (async () => {
-          try {
-            const options: CredentialRequestOptions & { password: boolean } = { password: true, mediation: 'silent' };
-            const saved = await manager.credentials.get(options) as BrowserPasswordCredential | null;
-            if (cancelled || signInForm.current !== form) return;
-            fillSavedCredential(form, saved);
-          } catch {
-            // Ignore silently when mediation:'silent' is unsupported or no credential is stored.
-          }
-        })();
-      }
+      void (async () => {
+        if (await fillFromDevice(form)) return;
+        const manager = browserPasswordManager();
+        if (cancelled || !manager || !form) return;
+        try {
+          const options: CredentialRequestOptions & { password: boolean } = { password: true, mediation: 'silent' };
+          const credential = await manager.credentials.get(options) as BrowserPasswordCredential | null;
+          if (cancelled || signInForm.current !== form) return;
+          fillSavedCredential(form, credential);
+        } catch {
+          // Ignore silently when mediation:'silent' is unsupported or no credential is stored.
+        }
+      })();
     } else {
       captchaRequest.current++;
       setUsername('');
@@ -205,8 +222,12 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       return;
     }
     if (res.success) {
+      if (saved.status && saved.status.state !== 'locked') {
+        // A failure to save must not undo a sign-in that worked.
+        await saved.change(vault => remember ? vault.save('vtop', {username: submittedUsername, password: submittedPassword}) : vault.remove('vtop')).catch(() => {});
+      }
       const manager = browserPasswordManager();
-      if (manager) {
+      if (manager && !(remember && saved.status)) {
         try {
           const credential = new manager.PasswordCredential({id:submittedUsername, password:submittedPassword});
           void manager.credentials.store(credential).catch(() => {});
@@ -217,6 +238,8 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }
 
     setErrorMessage(res.message || 'VTOP authentication failed.');
+    // Show the filled fields again: the saved password may be the reason.
+    setFilled(null);
     if (res.error === 'VTOP_RATE_LIMITED') { setSessionId(null); setCaptchaImage(null); setCaptchaStr(''); return; }
     await prepareSignIn(false);
   };
@@ -228,108 +251,55 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       closeDisabled={isSyncing}
       title={isReconnect ? 'Sign in to VTOP again' : 'Sign in with VTOP'}
       maxWidth="md"
-      className="workspace-sign-in"
     >
-      <div className="space-y-3 text-[var(--text)]">
-        {isSyncing ? (
-          <div className="text-center py-8 space-y-4" role="status">
-            <div className="w-16 h-16 rounded-full bg-[var(--brand-soft)] border border-[var(--line)] flex items-center justify-center text-[var(--brand)] mx-auto">
-              <Loader2 className="w-8 h-8 motion-safe:animate-spin" aria-hidden="true"/>
-            </div>
-            <p className="text-base sm:text-lg font-bold">Signing in to VTOP…</p>
+      {isSyncing && <div className="grid justify-items-center gap-3 py-10" role="status">
+        <Loader2 size={26} className="spin" aria-hidden="true"/>
+        <p>Signing in to VTOP…</p>
+      </div>}
+      {!isSyncing && saved.status?.state === 'locked' && <div className="mb-5"><PinUnlock onUnlocked={() => void fillFromDevice(signInForm.current)}/></div>}
+      <form ref={signInForm} hidden={isSyncing} autoComplete="on" onSubmit={handleSubmit} className="grid gap-4">
+        {filled ? <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <p>Signing in as <strong>{filled}</strong></p>
+          <button type="button" className="link small" onClick={() => setFilled(null)}>Change sign-in</button>
+        </div> : <p className="small muted">{isReconnect ? 'VTOP ends sessions after a while. Your saved exams and coursework are still here.' : 'Use your VTOP username and password. LMS and VITOL are connected too when VTOP publishes your accounts.'}</p>}
+        <div className="grid gap-4" hidden={!!filled}>
+          <div className="field">
+            <label htmlFor="vtop-username">VTOP username</label>
+            <input id="vtop-username" name="username" className="input" autoComplete="username" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+              type="text" defaultValue={username} onChange={(e) => setUsername(e.target.value)} placeholder="21BCE1000" required/>
           </div>
-        ) : null}
-        <div hidden={isSyncing}>
-          <form ref={signInForm} autoComplete="on" onSubmit={handleSubmit} className="space-y-3">
-            <div>
-              <label htmlFor="vtop-username" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                VTOP username
-              </label>
-              <input
-                id="vtop-username" name="username" autoComplete="username" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-                type="text"
-                defaultValue={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. 21BCE1000"
-                className="min-h-11 w-full px-3.5 py-2 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] font-mono text-sm"
-                required
-              />
+          <div className="field">
+            <div className="flex items-baseline justify-between gap-2">
+              <label className="label" htmlFor="vtop-password">Password</label>
+              {browserPasswordManager() && <button type="button" className="link small" disabled={isChoosingPassword} onClick={() => void useSavedPassword()}>Use saved password</button>}
             </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label htmlFor="vtop-password" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Password
-                </label>
-                {browserPasswordManager() && (
-                  <button
-                    type="button"
-                    disabled={isChoosingPassword}
-                    onClick={()=>void useSavedPassword()}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-[var(--border)] bg-[var(--card-overlay)] text-[var(--brand)] hover:bg-[var(--brand-soft)] transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {isChoosingPassword && <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true"/>}
-                    <span>Use saved password</span>
-                  </button>
-                )}
-              </div>
-              <PasswordInput
-                id="vtop-password" name="password" autoComplete="current-password"
-                placeholder="Enter your official VTOP password"
-                className="min-h-11 w-full px-3.5 py-2 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] text-[var(--text)] text-sm"
-                required
-              />
-              {passwordManagerMessage && <p role="status" className="mt-1.5 text-xs text-[var(--text-muted)]">{passwordManagerMessage}</p>}
-            </div>
-
-            <div className="p-3.5 rounded-lg bg-[var(--card-overlay)] border border-[var(--border)] space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <span className="workspace-icon is-vtop"><ShieldCheck size={18} aria-hidden="true"/></span>
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm">VTOP sign-in</p>
-                    <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-snug">{isReconnect
-                      ? 'VTOP ends sessions after a while. Enter your password and the CAPTCHA to get new updates.'
-                      : 'Sign in with your VTOP username and password. CATlas connects your published LMS and VITOL accounts when available.'}</p>
-                  </div>
-                </div>
-                <a className="workspace-text-link text-xs shrink-0" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                {isPreparingSignIn && !captchaImage && (
-                  <>
-                    <span className="sr-only" role="status">Loading CAPTCHA…</span>
-                    <div className="h-14 w-48 rounded-lg catlas-skeleton" aria-hidden="true" />
-                  </>
-                )}
-                {captchaImage && <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full rounded border border-[var(--border)] bg-white" />}
-                <Button type="button" size="sm" variant="outline" className="shrink-0" isLoading={isPreparingSignIn} disabled={isPreparingSignIn || isSyncing} onClick={()=>void prepareSignIn()}>
-                  Refresh CAPTCHA
-                </Button>
-              </div>
-              {captchaImage && (
-                <label className="planner-field">
-                  CAPTCHA characters
-                  <input ref={captchaInputRef} value={captchaStr} onChange={event => setCaptchaStr(event.target.value)}
-                    autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={isSyncing} required />
-                </label>
-              )}
-            </div>
-
-            <p className="text-xs text-[var(--text-muted)]">If verification fails, CATlas loads a fresh CAPTCHA while keeping your sign-in details. Enter the new characters to continue.</p>
-            {errorMessage && <p role="alert" className="text-sm text-[var(--bad)]">{errorMessage}</p>}
-
-            <div className="vtop-form-actions pt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]">
-              <Button type="button" variant="outline" disabled={isSyncing} onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" isLoading={isSyncing} disabled={!sessionId || isPreparingSignIn || isSyncing || isChoosingPassword}>
-                Sign in
-              </Button>
-            </div>
-          </form>
+            <PasswordInput id="vtop-password" name="password" autoComplete="current-password" required/>
+            {passwordManagerMessage && <p role="status" className="small muted">{passwordManagerMessage}</p>}
+          </div>
         </div>
-      </div>
+        <div className="field">
+          {captchaImage && <label className="label" htmlFor="vtop-captcha">CAPTCHA characters</label>}
+          <div className="flex flex-wrap items-center gap-3">
+            {isPreparingSignIn && !captchaImage && <><span className="sr-only" role="status">Loading CAPTCHA…</span><div className="skeleton h-12 w-44" aria-hidden="true"/></>}
+            {captchaImage && <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full rounded-md bg-white"/>}
+            <Button size="sm" variant="ghost" disabled={isPreparingSignIn || isSyncing} isLoading={isPreparingSignIn} onClick={() => void prepareSignIn()} type="button">Refresh CAPTCHA</Button>
+          </div>
+          {captchaImage && <input id="vtop-captcha" ref={captchaInputRef} className="input" value={captchaStr} onChange={event => setCaptchaStr(event.target.value)}
+            autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={isSyncing} required/>}
+        </div>
+        {errorMessage && <p role="alert" className="field-error">{errorMessage}</p>}
+        {saved.status && saved.status.state !== 'locked' && <label className="flex items-start gap-3">
+          <input type="checkbox" className="tick" checked={remember} onChange={event => setRemember(event.target.checked)}/>
+          <span>Remember my sign-in on this device<span className="block small muted">It is encrypted here and CATlas never stores it on its servers. Next time you only type the CAPTCHA.</span></span>
+        </label>}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <a className="link small" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
+          <div className="actions">
+            <Button type="button" variant="ghost" disabled={isSyncing} onClick={onClose}>Cancel</Button>
+            <Button type="submit" isLoading={isSyncing} disabled={!sessionId || isPreparingSignIn || isSyncing || isChoosingPassword}>Sign in</Button>
+          </div>
+        </div>
+      </form>
     </Modal>
   );
 };

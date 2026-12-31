@@ -85,7 +85,7 @@ export function RoomsScreen() {
       </ul>}
     </section>
     <Modal isOpen={dialog !== null} onClose={() => { if (!busy) setDialog(null); }} closeDisabled={busy} title={creating ? 'Create a class group' : 'Join a class group'}
-      className="classroom-entry-dialog" mobileSheet>
+      className="classroom-entry-dialog">
       {dialog && <form key={dialog} className="grid gap-3" onSubmit={event => void submit(event, dialog)}>
         {creating ? <>
           <label className="planner-field">Class group name<input name="name" required maxLength={80}/></label>

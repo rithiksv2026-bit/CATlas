@@ -53,7 +53,7 @@ self.addEventListener('fetch', event => {
 
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () =>
-      (url.pathname === '/catlas-intro.html' ? await caches.match('/catlas-intro.html', {cacheName}) : await caches.match('/index.html', {cacheName})) || Response.error()));
+      (await caches.match('/index.html', {cacheName})) || Response.error()));
   } else if(url.pathname === '/manifest.webmanifest') {
     event.respondWith(fetch(request,{cache:'no-store'}).catch(()=>caches.match(url.pathname,{cacheName}).then(saved=>saved||Response.error())));
   } else if (appFiles.has(url.pathname)) {

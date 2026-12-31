@@ -1500,6 +1500,8 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
   const password=req.body?.password, username=portalUsername(session,req.body?.username);
   if(!username || typeof password!=='string'||!password.length||password.length>512)
     return res.status(400).json({success:false,message:'Enter your LMS username and password.'});
+  // The caller syncs right after this, so no separate LMS sync is started.
+  const signInOnly=req.body?.sync===false ? {success:true,message:'LMS sign-in verified.'} : undefined;
   if(!await portalAttemptAllowed('lms',username))return res.set('Retry-After','600').status(429).json(portalAttemptLimited);
   delete req.body.password;
   const store=sharedStorage();
@@ -1514,6 +1516,7 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
   if(store){
     if(await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
       return res.status(409).json({success:false,message:'Your workspace changed. Open Sources and try again.'});
+    if(signInOnly) return res.json(signInOnly);
     const job=await store.reserveJob(session.user.studentId,sessionKey(session.token),'lms').catch(()=>undefined);
     const enq=job ? await enqueue(job) : undefined;
     const queued=!!enq?.queued;
@@ -1533,6 +1536,7 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
       events,
     });
   }
+  if(signInOnly) return res.json(signInOnly);
   const result=await performSync(
     session,
     'lms',
