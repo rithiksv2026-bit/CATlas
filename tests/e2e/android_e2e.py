@@ -91,11 +91,12 @@ try:
 
     launch(); wait('Sync my schedule', 120); shot('start'); ok('the app opens on one clear button')
     tap('Sync my schedule')
-    wait('Sign in to VTOP', 120); time.sleep(12); shot('real-vtop')
-    seen = ' | '.join(filter(None, map(label, nodes())))
-    report.append('INFO real VTOP page: ' + seen[:600])
-    shell('input keyevent 4'); time.sleep(2)
-    if find('Sign in to VTOP'): tap('Close and stop')
+    # The real VTOP page, once and without signing in. It cannot be reached from every network, so it is reported, not required.
+    wait('Sign in to (VTOP|LMS)', 150); time.sleep(10); shot('real-vtop')
+    report.append('INFO real VTOP: ' + json.dumps(portals().get('vtop')) + ' screen: ' + ' | '.join(filter(None, map(label, nodes())))[:600])
+    direct = subprocess.run(['curl', '-sS', '-m', '25', '-o', '/dev/null', '-w', '%{http_code} verify=%{ssl_verify_result}', 'https://vtopcc.vit.ac.in/vtop/open/page'], capture_output=True, text=True)
+    report.append('INFO real VTOP from this machine: ' + direct.stdout + ' ' + direct.stderr.strip())
+    tap('Close and stop')
     until(lambda: state('vtop') in ('signed_out', 'failed'), 'closing the sign-in'); time.sleep(3); shot('closed')
     ok('closing the sign-in page stops the sync', not find('Sign in to (LMS|VITOL)'))
     real.unlink()
