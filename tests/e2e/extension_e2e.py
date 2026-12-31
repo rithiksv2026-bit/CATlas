@@ -166,7 +166,7 @@ try:
         own = solo.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2)
         home = own.new_page(); home.goto(SITE + '/')
         home.evaluate("fetch('/api/v1/workspaces',{method:'POST'})"); home.wait_for_timeout(300); home.goto(SITE + '/sources')
-        home.click('text=Make my bookmark'); address = home.input_value('.connect-address input')
+        home.click('text=Make my bookmark'); address = home.input_value('#bookmark-address')
         ok('the bookmark steps fit a phone screen', home.evaluate('document.documentElement.scrollWidth<=innerWidth'))
         if shots: home.locator('main').screenshot(path=str(shots/'phone-bookmark.png'))
         portal = own.new_page(); portal.goto('https://vtopcc.vit.ac.in/vtop/login')
