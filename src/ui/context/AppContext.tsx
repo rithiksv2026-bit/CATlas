@@ -18,7 +18,7 @@ import {
 } from '../types.js';
 
 import { reconnectSaved } from '../savedSignIns.js';
-import { connectInstalled, listenToConnect, requestConnectSync } from '../connect.js';
+import { connectInstalled, listenToConnect, requestConnectSync, setConnectWorkspace } from '../connect.js';
 import type { VerifiedTimetable } from '../../connectors/types.js';
 import type { CourseRule, ReviewCourse } from '../../domain/courseLearning.js';
 import type { StudyPlan, StudyTask } from '../../domain/studyPlan.js';
@@ -41,21 +41,16 @@ function hasSyncedSource(results?: Record<string, { state?: string }>): boolean 
   );
 }
 
-function needsSyncCaptcha(params: {
-  statusReports?: Record<string, SourceStatusReport | undefined>;
-  failures?: unknown;
-  results?: Record<string, { state?: string; code?: string } | undefined>;
-}): boolean {
-  if (params.statusReports?.vtop?.status === 'auth_required') return true;
-  const failureCodes = Array.isArray(params.failures)
-    ? params.failures
-    : params.failures && typeof params.failures === 'object'
-      ? Object.values(params.failures as Record<string, unknown>)
-      : [];
-  if (failureCodes.some(code => code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED')) return true;
-  return Object.values(params.results ?? {}).some(
-    result => result?.state === 'sign_in_required' || result?.code === 'AUTH_EXPIRED' || result?.code === 'CAPTCHA_REQUIRED'
-  );
+type SyncResults = Record<string, { state?: string; code?: string; dependency?: string } | undefined>;
+/** Names every portal that did not sync. `undefined` when nothing synced and no sign-in explains it. */
+function syncFeedback(results: SyncResults | undefined, synced: boolean, vtopCaptcha: boolean, locked: boolean): {text: string; type: 'success' | 'info' | 'warning'} | undefined {
+  if (vtopCaptcha && !synced) return {text: 'VTOP needs you to sign in again before it can sync.', type: 'info'};
+  const failed = Object.entries(results ?? {}).filter(([, result]) => result?.state && !['synchronized', 'verified_empty', 'partial', 'not_connected'].includes(result.state));
+  const signedOut = failed.filter(([source, result]) => source !== 'vtop' && !result!.dependency && (result!.state === 'sign_in_required' || result!.code === 'AUTH_EXPIRED' || result!.code === 'CAPTCHA_REQUIRED'));
+  const names = (list: typeof failed) => list.map(([source]) => source.toUpperCase()).join(' and ');
+  if (signedOut.length) return {type: 'warning', text: `${synced ? 'Synced, but ' : ''}${names(signedOut)} ${signedOut.length > 1 ? 'need' : 'needs'} you to sign in again.${locked ? ' Enter your PIN in Settings to use your saved sign-ins.' : ''}`};
+  if (!synced) return undefined;
+  return failed.length ? {text: `Synced, except ${names(failed)}. Open Sync for details.`, type: 'warning'} : {text: 'Synced.', type: 'success'};
 }
 
 function vtopRequiresCaptcha(params: {
@@ -213,6 +208,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const planEdits = useRef(new Map<string, {saved?: StudyPlan; waiting: Array<(tasks: StudyTask[]) => StudyTask[]>}>());
   const workspaceOwner = useRef<string | undefined>(undefined);
   const extensionLinked = useRef<boolean | undefined>(undefined);
+  /** The last sync could not use the saved sign-ins, because they wait for the PIN. */
+  const signInsLocked = useRef(false);
 
   const [themeChoice, setThemeChoiceState] = useState<ThemeChoice>(() => {
     const asked = new URLSearchParams(window.location.search).get('theme');
@@ -324,7 +321,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       window.clearTimeout(retryTimer.current);
       retryAttempt.current = 0;
-      if (workspaceOwner.current !== data.user.studentId) {
+      const sameWorkspace = workspaceOwner.current === data.user.studentId;
+      setConnectWorkspace(typeof data.workspaceTag === 'string' ? data.workspaceTag : undefined);
+      if (!sameWorkspace) {
         // A code can open another workspace in this page. These are loaded apart from this response.
         if (workspaceOwner.current) { setRooms([]); setPersonalEvents([]); planEdits.current.clear(); }
         workspaceOwner.current = data.user.studentId;
@@ -339,9 +338,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTimetable(data.timetable ?? undefined);
       setReview(Array.isArray(data.review) ? data.review : []);
       setCourseRules(Array.isArray(data.courseRules) ? data.courseRules : []);
-      // A list that is still being saved on this page is newer than this response.
-      const saving = studyPlansRef.current.filter(plan => planEdits.current.has(plan.examId));
-      putStudyPlans([...(Array.isArray(data.studyPlans) ? data.studyPlans as StudyPlan[] : []).filter(plan => !planEdits.current.has(plan.examId)), ...saving]);
+      // A list that this page is saving, or saved while this answer was on its way, is newer.
+      const plans = Array.isArray(data.studyPlans) ? data.studyPlans as StudyPlan[] : [];
+      const newer = sameWorkspace ? studyPlansRef.current.filter(plan => planEdits.current.has(plan.examId) || plan.rev > (plans.find(item => item.examId === plan.examId)?.rev ?? 0)) : [];
+      putStudyPlans([...plans.filter(plan => !newer.some(item => item.examId === plan.examId)), ...newer]);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : undefined));
       applySavedCalendarGroup(data.academicCalendarGroupId);
@@ -376,6 +376,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsAuthenticated(true);
       setEvents(saved.events);
       setTimetable(saved.timetable);
+      setReview(saved.review ?? []);
       putStudyPlans(saved.studyPlans ?? []);
       setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(saved.academicCalendarGroups) ? saved.academicCalendarGroups : undefined));
@@ -460,18 +461,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const results = Object.values(job.results ?? {});
         const allOk = job.status === 'succeeded' && !results.some(result => result.state !== 'synchronized' && result.state !== 'verified_empty');
         const anySynced = hasSyncedSource(job.results);
-        const captchaNeeded = needsSyncCaptcha({ results: job.results });
         const vtopCaptcha = vtopRequiresCaptcha({ results: job.results });
-        if (allOk || anySynced) {
-          setFeedbackMessage({ text: 'Synced.', type: 'success' });
-          if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
-        } else if (captchaNeeded) {
-          setFeedbackMessage({
-            text: 'VTOP needs you to sign in again before it can sync.',
-            type: 'info',
-          });
-          setCaptchaPromptCount(count => count + 1);
-        } else {
+        const feedback = syncFeedback(job.results, allOk || anySynced, vtopCaptcha, signInsLocked.current);
+        if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+        if (feedback) setFeedbackMessage(feedback);
+        else {
           const msg = typeof job.message === 'string' ? job.message.trim() : '';
           setFeedbackMessage({
             text: msg && !isVerboseSyncMessage(msg) ? msg : 'Sync finished — open Sync to check details.',
@@ -528,7 +522,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       setIsLoading(true);
       const other = (['lms', 'vitol'] as const).filter(id => (source === 'all' || source === id) && sourceReports[id]?.status === 'auth_required');
-      if (other.length && currentUser) await reconnectSaved(other, currentUser);
+      signInsLocked.current = !!other.length && !!currentUser && await reconnectSaved(other, currentUser);
       if (epoch !== authEpoch.current) return;
       const res = await fetch('/api/v1/sync', {
         method: 'POST',
@@ -552,23 +546,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Object.keys(data.outcomes ?? {}).length > 0 ||
         hasSyncedSource(data.results)
       );
-      const captchaNeeded = needsSyncCaptcha({ statusReports: data.statusReports, failures: data.failures, results: data.results });
       const vtopCaptcha = vtopRequiresCaptcha({ statusReports: data.statusReports, failures: data.failures, results: data.results });
-      if (data.success || anySynced) {
-        setFeedbackMessage({
-          text: 'Synced.',
-          type: 'success',
-        });
-        if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+      const feedback = syncFeedback(data.results, data.success || anySynced, vtopCaptcha, signInsLocked.current);
+      if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+      if (feedback) {
+        setFeedbackMessage(feedback);
         if (data.statusReports) setSourceReports(data.statusReports);
         if (data.health) setHealth(data.health);
-        await refreshData();
-      } else if (captchaNeeded) {
-        setFeedbackMessage({
-          text: 'VTOP needs you to sign in again before it can sync.',
-          type: 'info',
-        });
-        setCaptchaPromptCount(count => count + 1);
         await refreshData();
       } else {
         const msg = typeof data.message === 'string' ? data.message.trim() : '';
@@ -958,7 +942,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!sameAccount) {
           setRooms([]);setPersonalEvents([]);setClassroomsLoading(true);
           setTimetable(undefined);setReview([]);setCourseRules([]);putStudyPlans([]);planEdits.current.clear();
-          workspaceOwner.current=authedId;
+          workspaceOwner.current=authedId;extensionLinked.current=undefined;
           calendarGroupChosen.current = false;
           applySavedCalendarGroup(verifiedCopy?.academicCalendarGroupId);
         }

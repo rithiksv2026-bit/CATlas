@@ -19,6 +19,7 @@ import {AppProvider,useApp} from '../../src/ui/context/AppContext.js';
 import {App} from '../../src/ui/App.js';
 import {TUTORIAL_KEY} from '../../src/ui/components/AppTutorial.js';
 import {DEFAULT_CALENDAR_GROUPS} from '../../src/ui/types.js';
+import {CredentialVault} from '../../src/vault/credentialVault.js';
 import {offlineScheduleKey} from '../../src/ui/offlineSchedule.js';
 
 const state=vi.hoisted(()=>({mockApp:null as any}));
@@ -209,6 +210,38 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Sync LMS'}));expect(state.mockApp.syncSource).toHaveBeenCalledWith('lms');
     fireEvent.click(screen.getByRole('button',{name:'Sync VITOL'}));expect(state.mockApp.syncSource).toHaveBeenCalledWith('vitol');
     expect(screen.getAllByText('Ready to sync')).toHaveLength(2);expect(document.querySelector('input[type="password"]')).toBeNull();expect(screen.queryByText('Configure Moodle Token')).toBeNull();
+  });
+  it.each([['SOMEONE-ELSE',0],['synthetic',1]] as const)('with Remember unticked, removes a saved VTOP sign-in only from its own student (%s)',async(savedName,removals)=>{
+    vi.spyOn(CredentialVault.prototype,'status').mockResolvedValue({state:'open',pin:false,saved:{vtop:{username:savedName}}} as never);
+    vi.spyOn(CredentialVault.prototype,'read').mockResolvedValue(undefined);
+    const remove=vi.spyOn(CredentialVault.prototype,'remove').mockResolvedValue(undefined as never);
+    const onClose=vi.fn();
+    state.mockApp.loginVtop=vi.fn().mockResolvedValue({success:true});
+    state.mockApp.fetchVtopCaptcha=vi.fn().mockResolvedValue({success:true,sessionId:'synthetic-attempt',captchaImage:'data:image/png;base64,c3ludGhldGlj'});
+    render(<VtopConnectModal isOpen onChallenge={vi.fn()} onClose={onClose}/>);
+    await screen.findByRole('img',{name:'VTOP CAPTCHA'});
+    const form=screen.getByLabelText('CAPTCHA characters').closest('form')!;
+    fireEvent.change(form.querySelector('input[autocomplete="username"]')!,{target:{value:'SYNTHETIC'}});
+    fireEvent.change(form.querySelector('input[type="password"]')!,{target:{value:'synthetic password'}});
+    fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'SIM123'}});
+    const keep=screen.getByRole('checkbox') as HTMLInputElement;
+    if(keep.checked)fireEvent.click(keep);
+    fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+    await waitFor(()=>expect(onClose).toHaveBeenCalled());
+    expect(remove).toHaveBeenCalledTimes(removals);
+  });
+  it('offers a sync for a signed-out LMS while VTOP is not connected, so a saved sign-in is used',()=>{
+    state.mockApp.sourceReports={vtop:{status:'not_configured'},lms:{status:'auth_required',isConfigured:false}};
+    state.mockApp.syncSource=vi.fn();
+    const view=render(<SourcesScreen onOpenVtop={vi.fn()}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Sync LMS'}));
+    expect(state.mockApp.syncSource).toHaveBeenLastCalledWith('lms');
+    view.unmount();
+    const reconnect=vi.fn();
+    render(<SyncButton onReconnectVtop={reconnect}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Sync',exact:true}));
+    expect(state.mockApp.syncSource).toHaveBeenLastCalledWith('all');
+    expect(reconnect).not.toHaveBeenCalled();
   });
   it('allows retry with the stored VTOP session after an inconclusive check',()=>{
     state.mockApp.sourceReports.vtop={status:'degraded',isConfigured:true,lastErrorCode:'SESSION_UNVERIFIED'};
@@ -778,7 +811,22 @@ describe('React authentication state',()=>{
         message: 'VTOP verified an empty schedule. LMS temporarily unavailable.',
       },
       status: 200,
-      expectedToast: 'Synced.',
+      expectedToast: 'Synced, except LMS. Open Sync for details.',
+      expectedTone: 'warning',
+    },
+    {
+      name: 'LMS sign-in refusal',
+      payload: {
+        success: false,
+        partial: false,
+        failures: { lms: 'AUTH_EXPIRED' },
+        results: { lms: { state: 'sign_in_required', code: 'AUTH_EXPIRED' } },
+        message: 'LMS requires sign-in.',
+      },
+      status: 502,
+      expectedToast: 'LMS needs you to sign in again.',
+      expectedTone: 'warning',
+      expectedCaptchaPrompts: 0,
     },
     {
       name: 'auth_required synchronous sync response',
@@ -868,7 +916,7 @@ describe('React authentication state',()=>{
     render(<AppProvider><StateProbe/><SyncButton onReconnectVtop={vi.fn()}/></AppProvider>);
     await waitFor(() => expect(screen.getByTestId('auth').textContent).toBe('true'));
     fireEvent.click(screen.getByRole('button', { name: 'Sync', exact: true }));
-    await screen.findByText('Synced.');
+    await screen.findByText('Synced, except LMS. Open Sync for details.');
     expect(screen.queryByText(/verified an empty schedule/i)).toBeNull();
   });
 

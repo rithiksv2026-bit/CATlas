@@ -165,6 +165,9 @@ export class VtopConnector implements ISourceConnector<RawExamItem> {
     this.lastItemsDetected = report.itemsDetected;
   }
 
+  /** A new list after every read from VTOP, so a caller can tell a fresh timetable from one that was kept. */
+  public get timetableRows(): readonly unknown[] { return this.registrations; }
+
   public getVerifiedTimetable() {
     if (!this.timetableVerified || !this.semesterId || !this.registrations.length) return undefined;
     return { semesterId: this.semesterId, semesterLabel:this.semesters.find(s=>s.id===this.semesterId)?.label, registrations: this.registrations.map(row => ({...row})) };

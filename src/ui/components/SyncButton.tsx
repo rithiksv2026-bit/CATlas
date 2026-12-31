@@ -34,12 +34,12 @@ export function SyncButton({onReconnectVtop}: {onReconnectVtop: (syncAll?: boole
   const vtop = sourceReports.vtop;
   const vtopNeedsSignIn = vtop?.status === 'auth_required' || vtop?.status === 'unconfigured' || !(vtop?.isConfigured ?? currentUser?.vtopConnected);
   // A workspace that never used VTOP can sync its other portals. Everyone else signs in to VTOP first, because it decides what is theirs.
-  const withoutVtop = Boolean(currentUser?.workspace && vtop?.status !== 'auth_required' && (sourceReports.lms?.isConfigured || sourceReports.vitol?.isConfigured));
+  const withoutVtop = Boolean(currentUser?.workspace && vtop?.status !== 'auth_required' && (['lms', 'vitol'] as const).some(id => sourceReports[id]?.isConfigured || sourceReports[id]?.status === 'auth_required'));
   const sync = (source: ConnectSource | 'all') => {
     if (busy || isOffline) return;
     setOpen(false);
     // With the extension linked, syncSource hands the work to it.
-    if (!linked && vtopNeedsSignIn && (source === 'vtop' || (source === 'all' ? !withoutVtop : !sourceReports[source]?.isConfigured || sourceReports[source]?.status === 'auth_required'))) onReconnectVtop(source !== 'vtop');
+    if (!linked && vtopNeedsSignIn && (source === 'vtop' || (source === 'all' ? !withoutVtop : !sourceReports[source]?.isConfigured && sourceReports[source]?.status !== 'auth_required'))) onReconnectVtop(source !== 'vtop');
     else void syncSource(source);
   };
   const count = (id: ConnectSource) => events.filter(event => event.origin === id && (id !== 'vtop' || isVisibleOfficialExam(event))).length;

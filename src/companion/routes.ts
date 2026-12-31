@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {createHash, randomBytes} from 'node:crypto';
 import express, {type Express, type Request, type RequestHandler, type Response} from 'express';
 import type {AppSession, AppUser} from '../server.js';
 import type {CanonicalEvent} from '../domain/types.js';
@@ -9,6 +9,8 @@ import {readUpload, toCanonicalEvents, UploadError} from './payload.js';
 import type {VerifiedTimetable} from '../connectors/types.js';
 import type {CompanionSourceState, CompanionUpload} from './types.js';
 
+/** Lets the site see that this browser's extension belongs to another workspace, without naming its student. */
+export const workspaceTag = (owner: string) => createHash('sha256').update('workspace:' + owner).digest('hex').slice(0, 24);
 export interface CompanionDeps {
   store(): CompanionStore;
   handleAsync(handler: (req: Request, res: Response) => Promise<unknown>): RequestHandler;
@@ -106,7 +108,7 @@ export function registerCompanionRoutes(app: Express, deps: CompanionDeps) {
     if (!await deps.store().addDevice(token, pairing.owner, label)) {
       return res.status(409).json({success: false, error: 'DEVICE_LIMIT', message: 'Ten browsers are already linked. Remove one in CATlas first.'});
     }
-    return res.status(201).json({success: true, token});
+    return res.status(201).json({success: true, token, workspace: workspaceTag(pairing.owner)});
   }));
 
   app.post('/api/v1/companion/unlink', handleAsync(async (req, res) => {

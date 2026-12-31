@@ -22,12 +22,13 @@ function example(now: number): CanonicalEvent[] {
 }
 
 export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}: {
-  onOpenLogin: () => void; onStart: () => Promise<void>; onLinkCode: () => void; installButton?: React.ReactNode;
+  onOpenLogin: () => void; onStart: () => Promise<boolean>; onLinkCode: () => void; installButton?: React.ReactNode;
 }) {
   const [starting, setStarting] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [now] = useState(Date.now);
   const invited = new URLSearchParams(window.location.search).has('join');
-  const start = async () => { setStarting(true); try { await onStart(); } finally { setStarting(false); } };
+  const start = async () => { setStarting(true); setFailed(false); try { setFailed(!await onStart()); } finally { setStarting(false); } };
   return <div className="page" style={{gap: 56, paddingTop: 'clamp(12px, 6vh, 72px)'}}>
     <section className="grid gap-6 justify-items-start">
       <h1 className="lead" style={{fontSize: 'clamp(2.25rem, 1.3rem + 3.6vw, 4rem)', maxWidth: '19ch'}}>Your semester at VIT, two weeks at a time</h1>
@@ -37,6 +38,7 @@ export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}:
         <Button size="lg" onClick={onOpenLogin}>Sign in with VTOP</Button>
         <Button size="lg" variant="outline" isLoading={starting} onClick={() => void start()}>{connectInstalled() ? 'Connect with the extension' : 'Start without VTOP'}</Button>
       </div>
+      {failed && <p role="alert" className="field-error">CATlas could not start right now. Check your connection and try again in a minute.</p>}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <button type="button" className="link" onClick={onLinkCode}>I have a code from my laptop</button>
         {installButton}

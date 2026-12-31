@@ -7,6 +7,8 @@ import {StudyList} from '../../src/ui/components/StudyList.js';
 import {CoursesScreen} from '../../src/ui/screens/CoursesScreen.js';
 import {DashboardScreen} from '../../src/ui/screens/DashboardScreen.js';
 import {reconnectSaved} from '../../src/ui/savedSignIns.js';
+import {listenToConnect, setConnectWorkspace} from '../../src/ui/connect.js';
+import {LandingScreen} from '../../src/ui/screens/LandingScreen.js';
 import {CredentialVault} from '../../src/vault/credentialVault.js';
 
 const state = vi.hoisted(() => ({app: null as any}));
@@ -96,6 +98,14 @@ describe('saved LMS and VITOL sign-ins', () => {
     expect(api).not.toHaveBeenCalled();
   });
 
+  it('says so when the saved sign-ins wait for the PIN', async () => {
+    vi.spyOn(CredentialVault.prototype, 'status').mockResolvedValue({state: 'locked', pin: true, saved: {}} as never);
+    const api = vi.fn();
+    vi.stubGlobal('fetch', api);
+    expect(await reconnectSaved(['lms'], {studentId: 'mine'})).toBe(true);
+    expect(api).not.toHaveBeenCalled();
+  });
+
   it('tries again later when the portal was only unavailable', async () => {
     saved('unavailable-fixture');
     const api = vi.fn(async () => Response.json({success: false}, {status: 502}));
@@ -103,5 +113,26 @@ describe('saved LMS and VITOL sign-ins', () => {
     await reconnectSaved(['lms'], {studentId: 'mine'});
     await reconnectSaved(['lms'], {studentId: 'mine'});
     expect(api).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CATlas Connect in a shared browser', () => {
+  it('counts an extension that is linked to another workspace as not linked', () => {
+    const seen: Array<{linked: boolean}> = [];
+    const stop = listenToConnect(message => { if (message.status) seen.push(message.status); });
+    const answer = (workspace: string) => window.dispatchEvent(new MessageEvent('message', {source: window, origin: location.origin,
+      data: {from: 'catlas-connect', type: 'status', status: {linked: true, workspace, portals: {}}}}));
+    setConnectWorkspace('mine');
+    answer('mine'); answer('theirs');
+    stop(); setConnectWorkspace(undefined);
+    expect(seen.map(status => status.linked)).toEqual([true, false]);
+  });
+});
+
+describe('Starting without VTOP', () => {
+  it('says that it failed instead of doing nothing', async () => {
+    render(<LandingScreen onOpenLogin={vi.fn()} onStart={async () => false} onLinkCode={vi.fn()}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Start without VTOP'}));
+    expect((await screen.findByRole('alert')).textContent).toContain('could not start');
   });
 });

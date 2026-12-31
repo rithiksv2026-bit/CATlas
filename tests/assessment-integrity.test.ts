@@ -14,7 +14,7 @@ function connected(){
   return connector;
 }
 describe('Student-specific assessment integrity',()=>{
-  it('excludes known wrong faculty but preserves accessible shared-course activities with unknown faculty',async()=>{
+  it('asks about work of another known teacher and preserves accessible shared-course activities with unknown faculty',async()=>{
     const connector=connected();
     vi.spyOn(MoodleClient.prototype,'calendar').mockResolvedValue([activity(11),activity(12),activity(13)]);
     vi.spyOn(MoodleClient.prototype,'enrolledCourses').mockResolvedValue([{id:7,fullname:'TEST1001',shortname:'TEST1001'}]);
@@ -23,13 +23,17 @@ describe('Student-specific assessment integrity',()=>{
     vi.spyOn(MoodleClient.prototype,'activityTeacher').mockImplementation(async(_session,_course,module)=>module==='11'?'Iris Example':module==='12'?'Other Faculty':undefined);
     const result=await connector.sync(options);
     expect(result.success).toBe(true);
-    expect(result.normalizedEvents.map(e=>e.sourceEventId)).toEqual([key(11),key(13)]);
-    expect(result.normalizedEvents[1]).toMatchObject({semesterVerification:'unverified',personalCalendarVerified:true});
-    expect(connector.isAssessmentBlocked(key(12))).toBe(true);
+    expect(result.normalizedEvents.map(e=>e.sourceEventId)).toEqual([key(11),key(12),key(13)]);
+    // It waits for the student's decision: it is never confirmed, and never matched to the student's own class.
+    expect(result.normalizedEvents[1]).toMatchObject({semesterVerification:'unverified',reviewReason:'teacher_differs',portalCourse:{teachers:['Other Faculty']}});
+    expect(result.normalizedEvents[1]!.classId).not.toBe('CH01');
+    expect(connector.hasVerifiedAssignment(key(12),options.timetable.semesterId)).toBe(false);
+    expect(result.normalizedEvents[2]).toMatchObject({semesterVerification:'unverified',personalCalendarVerified:true});
+    expect(connector.isAssessmentBlocked(key(12))).toBe(false);
     expect(connector.isAssessmentBlocked(key(13))).toBe(false);
     const restored=new LmsConnector();
     restored.restoreState(connector.exportState());
-    expect(restored.isAssessmentBlocked(key(12))).toBe(true);
+    expect(restored.hasVerifiedAssignment(key(12),options.timetable.semesterId)).toBe(false);
   });
   it('revokes a cached assignment on access denial and restores it only after a successful activity read',async()=>{
     const connector=connected();

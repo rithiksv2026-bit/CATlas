@@ -10,14 +10,14 @@ declare const __CATLAS_ORIGINS__: string[];
 const FRESH_MS = 30 * 60_000;
 const REFRESH_MINUTES = 45;
 const sources: Source[] = ['vtop', 'lms', 'vitol'];
-interface Saved {token?: string; portals?: ConnectStatus['portals']; timetable?: VerifiedTimetable; vitolHost?: string; calendarAt?: number; /** Portals that refused the saved login. It is not tried again until it changes. */ rejected?: Source[]}
+interface Saved {token?: string; workspace?: string; /** Fingerprints of the portal accounts that this link reads. */ accounts?: Record<string, string>; portals?: ConnectStatus['portals']; timetable?: VerifiedTimetable; vitolHost?: string; calendarAt?: number; /** Portals that refused the saved login. It is not tried again until it changes. */ rejected?: Source[]}
 interface Working {opened?: Record<string, Source>; forced?: Source[]; /** LMS and VITOL wait for VTOP's timetable. */ afterVtop?: boolean; signInTab?: number}
 const vault = new CredentialVault(indexedDbStorage(), sessionPin);
 
 // Page scripts and content scripts must not be able to read the device token.
 void chrome.storage.local.setAccessLevel?.({accessLevel: 'TRUSTED_CONTEXTS'});
 
-const saved = () => chrome.storage.local.get(['token', 'portals', 'timetable', 'vitolHost', 'calendarAt', 'rejected']) as Promise<Saved>;
+const saved = () => chrome.storage.local.get(['token', 'workspace', 'accounts', 'portals', 'timetable', 'vitolHost', 'calendarAt', 'rejected']) as Promise<Saved>;
 const working = () => chrome.storage.session.get(['opened', 'forced', 'afterVtop', 'signInTab']) as Promise<Working>;
 
 // Storage updates are read-modify-write, and three portals can report at the same moment.
@@ -41,8 +41,8 @@ async function setPortal(source: Source, next: Omit<PortalStatus, 'at'>) {
 }
 
 async function status(): Promise<ConnectStatus> {
-  const {token, portals = {}} = await saved();
-  return {linked: !!token, vault: (await vault.status()).state, portals};
+  const {token, workspace, portals = {}} = await saved();
+  return {linked: !!token, workspace, vault: (await vault.status()).state, portals};
 }
 async function announce() {
   const message = {type: 'connect-status', status: await status()};
@@ -55,7 +55,7 @@ async function api(path: string, body: unknown, token?: string) {
     method: 'POST', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(30_000),
     headers: {'Content-Type': 'application/json', ...(token ? {Authorization: 'Bearer ' + token} : {})}, body: JSON.stringify(body),
   });
-  const data = await response.json().catch(() => null) as {success?: boolean; message?: string; token?: string; received?: number} | null;
+  const data = await response.json().catch(() => null) as {success?: boolean; message?: string; token?: string; workspace?: string; received?: number} | null;
   return {status: response.status, data};
 }
 
@@ -68,7 +68,7 @@ async function pair(code: string) {
     const previous = (await saved()).token;
     // The new link may belong to another student who uses this browser, so the old link's timetable and sign-ins go with it.
     if (previous) { await chrome.storage.local.clear(); await vault.clear(); }
-    await chrome.storage.local.set({token: data.token, portals: {}, calendarAt: 0});
+    await chrome.storage.local.set({token: data.token, workspace: data.workspace, portals: {}, calendarAt: 0});
     if (previous) { void api('unlink', {}, previous).catch(() => {}); }
     void syncAll();
     return {success: true};
@@ -155,6 +155,21 @@ async function finishTab({id: tabId, url = ''}: chrome.tabs.Tab, signedOut: bool
   await chrome.tabs.update(tabId, {...(/\/vtop\/login/.test(url) ? {} : {url: portalUrls.vtopSignIn}), active: true}).catch(() => {});
 }
 
+/** One link reads one student. Someone else who signs in to a portal in this browser must not land in that student's CATlas. */
+async function sameStudent(source: Source, host: string, account: string) {
+  // VITOL moves to another address, with another account, between semesters.
+  const name = source === 'vitol' ? host : source;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${name}:${account}`));
+  const print = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  const same = await exclusive(async () => {
+    const {accounts = {}} = await saved();
+    if (!accounts[name]) await chrome.storage.local.set({accounts: {...accounts, [name]: print}});
+    return !accounts[name] || accounts[name] === print;
+  });
+  if (!same) await setPortal(source, {state: 'failed', message: `Another ${source.toUpperCase()} account is signed in, so nothing was saved. Sign in with your own. If this is yours, unlink this browser and link it again.`});
+  return same;
+}
+
 /** Save one upload and record what happened. */
 async function save(source: Source, host: string, upload: Extract<PortalMessage, {type: 'upload'}>['upload'], token: string, timetable?: VerifiedTimetable) {
   try {
@@ -163,7 +178,7 @@ async function save(source: Source, host: string, upload: Extract<PortalMessage,
     if (code === 401 && (await saved()).token !== token) return;
     if (code === 401) {
       // The student removed this browser in CATlas, perhaps because it is lost. Its saved sign-ins go too.
-      await chrome.storage.local.remove(['token', 'timetable', 'vitolHost', 'calendarAt', 'rejected']);
+      await chrome.storage.local.remove(['token', 'workspace', 'accounts', 'timetable', 'vitolHost', 'calendarAt', 'rejected']);
       await vault.clear();
       await setPortal(source, {state: 'failed', message: 'This browser was unlinked. Link it again in CATlas.'});
     } else if (!data?.success) {
@@ -218,7 +233,7 @@ async function readPortal(source: 'lms' | 'vitol', forced: boolean) {
     result = await offscreen({source, host, timetable, login: {username: login.username, password: login.password}});
     if (result.state === 'signed_out' && result.login === 'rejected') await exclusive(async () => chrome.storage.local.set({rejected: [...new Set([...(await saved()).rejected ?? [], source])]}));
   }
-  if (result.state === 'read') return save(source, host, result.upload, token);
+  if (result.state === 'read') { if (await sameStudent(source, host, result.account)) await save(source, host, result.upload, token); return; }
   // The student asked for this sync: show the portal's own page, which says what it needs.
   if (forced) return openPortal(source, `https://${host}/my/`, [`https://${host}/*`]);
   // A portal that was never used stays quiet. One that was working says that it needs a sign-in.
@@ -264,10 +279,10 @@ async function onPortal(message: PortalMessage, sender: chrome.runtime.MessageSe
     const login = token && isSignInPage(sender.url!) ? await vault.read(message.source).catch(() => undefined) : undefined;
     return {login: login && {username: login.username, password: login.password}} satisfies LoginReply;
   }
-  if (message.type === 'accounts') { if (token && host === 'vtopcc.vit.ac.in') await keepAccounts(message.accounts); return {}; }
+  if (message.type === 'accounts') { if (token && host === 'vtopcc.vit.ac.in' && await sameStudent('vtop', host, message.account)) await keepAccounts(message.accounts); return {}; }
   if (!token) return {};
   if (message.upload.source !== message.source || message.upload.host !== host) return {};
-  await save(message.source, host, message.upload, token, message.timetable);
+  if (await sameStudent(message.source, host, message.account)) await save(message.source, host, message.upload, token, message.timetable);
   await finishTab(sender.tab, false, message.source);
   if (message.source === 'vtop') void afterVtop();
   return {};

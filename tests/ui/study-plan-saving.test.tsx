@@ -41,6 +41,29 @@ describe('Saving a study list', () => {
     await waitFor(() => expect(done()).toEqual(['m1', 'm2', 'm3']));
     await waitFor(() => expect(JSON.parse(localStorage.getItem(offlineScheduleKey)!).studyPlans).toMatchObject([{examId: 'e1', rev: server.rev}]));
   });
+  it('keeps a saved tick when an older refresh answers after it', async () => {
+    current = workspace('A', {studyPlans: [{examId: 'e1', ...server}]});
+    render(<AppProvider><Probe/></AppProvider>);
+    await screen.findByText('A: m3');
+    act(() => app.changeStudyPlan('e1', tasks(), tick('m1')));
+    await waitFor(() => expect(server.rev).toBe(2));
+    await waitFor(() => expect(app.studyPlans[0]?.rev).toBe(2));
+    await act(() => app.refreshData());
+    expect(done()).toEqual(['m1', 'm3']);
+  });
+  it('keeps the review tray in the offline copy', async () => {
+    const review = [{id: 'c1', key: 'lms.vit.ac.in/7', title: 'Synthetic', teachers: [], reason: 'no_timetable', items: []}];
+    current = workspace('A', {review});
+    const view = render(<AppProvider><Probe/></AppProvider>);
+    await screen.findByText(/^A:/);
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(offlineScheduleKey)!).review).toEqual(review));
+    view.unmount();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.mocked(fetch).mockRejectedValue(new TypeError('offline'));
+    render(<AppProvider><Probe/></AppProvider>);
+    await screen.findByText(/^A:/);
+    await waitFor(() => expect(app.review).toEqual(review));
+  });
   it('goes back to the saved list when a change could not be saved', async () => {
     current = workspace('A', {studyPlans: [{examId: 'e1', ...server}]});
     render(<AppProvider><Probe/></AppProvider>);

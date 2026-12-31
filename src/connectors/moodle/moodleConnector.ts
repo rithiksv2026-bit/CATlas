@@ -318,7 +318,8 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
               if (registration) moduleMatches.set(item.sourceEventId,registration);
               else if ((enrolledCourse.teachers || '').split('\n').some(name=>sameFacultyLabel(name,teachers))) {
                 // A known different instructor is contrary evidence; a generic heading is not.
-                explicitConflicts.add(item.sourceEventId); block(item.sourceEventId);
+                // It is never shown as the student's, but the student is asked: portals spell names in other ways.
+                explicitConflicts.add(item.sourceEventId);this.verifiedAssignmentIds.delete(item.sourceEventId);
               }
             }
             if (!moduleMatches.has(item.sourceEventId) && sharedCourses.has(details.courseId)) {
@@ -349,8 +350,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if(fallback&&links.length&&!enriched.length)markPartial('calendar links could not be verified');
       const eligible = enriched.filter(item => {
         const id = item.sourceEventId;
-        if (id && explicitConflicts.has(id)) {markPartial('an assessment instructor conflicted with VTOP');return false;}
-        if (id && activityVerified.has(id)) this.blockedAssignmentIds.delete(id);
+        if (id && (activityVerified.has(id) || explicitConflicts.has(id))) this.blockedAssignmentIds.delete(id);
         if (id && this.blockedAssignmentIds.has(id)) {markPartial('unverified assessments were excluded');return false;}
         if (id && sharedCourses.has(Number(item.classId?.slice('COURSE-'.length))) && !moduleMatches.has(id)) {
           ambiguousModules.add(id);
@@ -365,7 +365,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         const id=raw.sourceEventId!;
         const courseId=Number(raw.classId?.slice('COURSE-'.length));
         const course=relevant.find(c=>c.id===courseId);
-        const registration=moduleMatches.get(id) ?? (ambiguousModules.has(id)?undefined:matched.get(courseId));
+        const registration=moduleMatches.get(id) ?? (ambiguousModules.has(id)||explicitConflicts.has(id)?undefined:matched.get(courseId));
         // VITOL's authenticated personal calendar is authoritative for discovery,
         // even if a separate timetable cannot classify its quizzes. LMS requires
         // positive activity evidence for a shared/unknown faculty assignment and
@@ -378,12 +378,12 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         const teachers=moduleTeachers.get(id) ?? publishedTeachers(shell?.teachers);
         const portalCourse={key:`${this.host}/${courseId}`,title:(shell?.fullname || raw.courseName || event.courseCode).slice(0,300),teachers};
         // VITOL often publishes no teacher. The course and the current term then have to identify one registered subject.
-        const termCode=this.id==='vitol' && !teachers.length && !teachersUnread.has(courseId) ? subjectMatches.get(courseId) : undefined;
+        const termCode=this.id==='vitol' && !explicitConflicts.has(id) && !teachers.length && !teachersUnread.has(courseId) ? subjectMatches.get(courseId) : undefined;
         const placed=registration ?? (termCode ? combineClasses(registrations.filter(row=>row.courseCode===termCode)) : undefined);
         if(placed)return {...event,...placed,semesterId:timetable?.semesterId,semesterVerification:'verified',personalCalendarVerified,portalCourse,matchedBy:registration?'teacher':'term'};
         unmatched++;
         const reviewReason:ReviewReason=!timetable?'no_timetable':!enrolled||teachersUnread.has(courseId)?'unchecked':!course?'not_in_timetable'
-          :!teachers.length||(ambiguousModules.has(id)&&!moduleTeachers.has(id))?'teacher_missing':'teacher_differs';
+          :explicitConflicts.has(id)?'teacher_differs':!teachers.length||(ambiguousModules.has(id)&&!moduleTeachers.has(id))?'teacher_missing':'teacher_differs';
         return {...event,semesterVerification:'unverified',personalCalendarVerified,portalCourse,reviewReason};
       });
       if(timetable?.semesterId && timetable.semesterId!==this.syncedSemester)this.matchedCourses=undefined;

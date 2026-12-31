@@ -12,7 +12,7 @@ export type ReadResult =
   | {state: 'signed_out'; /** Why the saved sign-in did not work. */ login?: 'rejected' | 'attended' | 'failed'}
   | {state: 'unknown_page'}
   | {state: 'failed'; message?: string}
-  | {state: 'read'; upload: CompanionUpload; timetable?: VerifiedTimetable; accounts?: PortalAccounts};
+  | {state: 'read'; /** Whose portal account this was. Compared on this device, never uploaded. */ account: string; upload: CompanionUpload; timetable?: VerifiedTimetable; accounts?: PortalAccounts};
 type Started = () => void | Promise<unknown>;
 
 export async function readVtop(html: string, calendarDue: boolean, started: Started, wantAccounts = false): Promise<ReadResult> {
@@ -38,7 +38,7 @@ export async function readVtop(html: string, calendarDue: boolean, started: Star
   const hasCalendar = Object.values(byGroup).some(entries => entries.length > 0);
   // A verified timetable is still useful when VTOP has not opened its exam page yet.
   if (!result.success && !timetable && !hasCalendar) return {state: 'failed', message: result.errorMessage};
-  return {state: 'read', timetable, accounts, upload: {
+  return {state: 'read', account: authorizedId, timetable, accounts, upload: {
     v: 1, source: 'vtop', host: 'vtopcc.vit.ac.in', partial: !result.success || result.isPartial,
     note: result.success ? report.lastErrorMessage : result.errorMessage,
     semesterId: timetable?.semesterId ?? report.semesterId, semesters: report.semesters ?? [],
@@ -68,7 +68,7 @@ export async function readMoodle(source: 'lms' | 'vitol', host: string, html: st
   const result = await connector.sync({studentId: 'browser', timetable, deadlineAt: Date.now() + 90_000});
   if (!result.success) return result.errorClassification === 'AUTH_EXPIRED' ? {state: 'signed_out'} : {state: 'failed', message: result.errorMessage};
   const problems = readingProblems(connector.getStatusReport().lastErrorMessage);
-  return {state: 'read', upload: {
+  return {state: 'read', account: String(identity.userId), upload: {
     v: 1, source, host, partial: problems.length > 0, note: problems.length ? `Some details are missing: ${problems.join('; ')}.`.slice(0, 500) : undefined,
     semesterId: timetable?.semesterId, events: toCompanionEvents(result.normalizedEvents),
   }};

@@ -107,6 +107,7 @@ export function App() {
     const response=await fetch('/api/v1/workspaces',{method:'POST'}).catch(()=>null);
     if (response?.ok) await refreshData();
     navigateTo(response?.ok ? 'sources' : 'landing');
+    return !!response?.ok;
   },[navigateTo,refreshData]);
   const installButton=appInstall.installed ? null : (
     <Button type="button" variant="outline" onClick={() => void appInstall.install()} leftIcon={<Download size={16} aria-hidden="true"/>}>

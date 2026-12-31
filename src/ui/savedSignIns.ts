@@ -19,15 +19,18 @@ export async function connectPortal(portal: OtherPortal, login: PortalLogin, wor
 const refused = new Set<string>();
 /**
  * Signs in again to portals that signed the student out, when this device has a sign-in saved for exactly that portal.
+ * Resolves to true when saved sign-ins wait for the PIN.
  * Only in the workspace that saved it: another student on the same browser must not get this student's LMS or VITOL.
  */
-export async function reconnectSaved(portals: OtherPortal[], user: {studentId: string; workspace?: boolean}) {
+export async function reconnectSaved(portals: OtherPortal[], user: {studentId: string; workspace?: boolean}): Promise<boolean> {
+  if ((await signIns().status().catch(() => undefined))?.state === 'locked') return true;
   for (const portal of portals) {
     const login = await signIns().read(portal).catch(() => undefined);
     const attempt = login && `${portal} ${login.username} ${login.password}`;
     if (!login || login.owner !== user.studentId || !attempt || refused.has(attempt)) continue;
     if ((await connectPortal(portal, login, !!user.workspace, false)).refused) refused.add(attempt);
   }
+  return false;
 }
 
 /** `undefined` while reading, `null` when this browser cannot keep sign-ins. */

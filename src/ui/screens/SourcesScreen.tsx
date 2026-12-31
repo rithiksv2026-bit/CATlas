@@ -143,7 +143,7 @@ export function SourcesScreen({onOpenVtop}: {onOpenVtop: (syncAll?: boolean) => 
     {sourceReports[portal]?.calendarVerifiedAt && <p className="faint">Your {portal.toUpperCase()} calendar was read {formatIstDateTime(sourceReports[portal]!.calendarVerifiedAt)}.</p>}
     <CourseCheck report={sourceReports[portal]}/>
     <div className="actions">
-      {sourceReports[portal]?.isConfigured && <Button size="sm" variant="outline" disabled={blocked} onClick={() => void syncSource(portal)}>Sync {portal.toUpperCase()}</Button>}
+      {(sourceReports[portal]?.isConfigured || sourceReports[portal]?.status === 'auth_required') && <Button size="sm" variant="outline" disabled={blocked} onClick={() => void syncSource(portal)}>Sync {portal.toUpperCase()}</Button>}
       <Button size="sm" variant={sourceReports[portal]?.isConfigured ? 'ghost' : 'outline'} disabled={blocked} onClick={() => { setMessage(''); setDialog(portal); }}>{sourceReports[portal]?.isConfigured ? 'Change sign-in' : `Connect ${portal.toUpperCase()}`}</Button>
       {portal === 'vitol' && canSyncVtop && <Button size="sm" variant="ghost" disabled={blocked} onClick={() => { setMessage(''); setDialog('published'); }}>Use an account from VTOP</Button>}
       {disconnectButton(portal)}

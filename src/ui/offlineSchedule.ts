@@ -2,6 +2,7 @@ import type {AcademicCalendarEntry, AcademicCalendarGroup, AppUser, CanonicalEve
 import type {PersonalEvent} from '../domain/classrooms.js';
 import type {VerifiedTimetable} from '../connectors/types.js';
 import type {StudyPlan} from '../domain/studyPlan.js';
+import type {ReviewCourse} from '../domain/courseLearning.js';
 
 export const offlineScheduleKey = 'catalyst-offline-schedule-v1';
 
@@ -16,6 +17,7 @@ export interface SavedSchedule {
   statusReports: Record<string, SourceStatusReport>;
   timetable?: VerifiedTimetable;
   studyPlans?: StudyPlan[];
+  review?: ReviewCourse[];
   rooms?: ClassRoom[];
   personalEvents?: PersonalEvent[];
   savedAt?: number;
@@ -31,7 +33,7 @@ export function readOfflineSchedule(): SavedSchedule | undefined {
   } catch { /* Storage can be unavailable. */ }
 }
 
-export function saveOfflineSchedule({user, events, academicCalendar, academicCalendarGroups, academicCalendarGroupId, academicCalendarByGroup, health, statusReports, timetable, studyPlans, rooms, personalEvents, expiresAt}: SavedSchedule) {
+export function saveOfflineSchedule({user, events, academicCalendar, academicCalendarGroups, academicCalendarGroupId, academicCalendarByGroup, health, statusReports, timetable, studyPlans, review, rooms, personalEvents, expiresAt}: SavedSchedule) {
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
   try {
     const existing = readOfflineSchedule();
@@ -47,6 +49,7 @@ export function saveOfflineSchedule({user, events, academicCalendar, academicCal
       statusReports,
       timetable: timetable ?? undefined,
       studyPlans: Array.isArray(studyPlans) ? studyPlans : [],
+      review: Array.isArray(review) ? review : [],
       rooms: Array.isArray(rooms) ? rooms : sameUser ? existing.rooms : undefined,
       personalEvents: Array.isArray(personalEvents) ? personalEvents : sameUser ? existing.personalEvents : undefined,
       savedAt: Date.now(),

@@ -223,8 +223,10 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     }
     if (res.success) {
       if (saved.status && saved.status.state !== 'locked') {
+        // Someone else's saved sign-in stays when this student does not want theirs kept.
+        const theirs = !remember && saved.status.saved.vtop?.username.toUpperCase() !== submittedUsername.toUpperCase();
         // A failure to save must not undo a sign-in that worked.
-        await saved.change(vault => remember ? vault.save('vtop', {username: submittedUsername, password: submittedPassword}) : vault.remove('vtop')).catch(() => {});
+        if (!theirs) await saved.change(vault => remember ? vault.save('vtop', {username: submittedUsername, password: submittedPassword}) : vault.remove('vtop')).catch(() => {});
       }
       const manager = browserPasswordManager();
       if (manager && !(remember && saved.status)) {

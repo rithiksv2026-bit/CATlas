@@ -7,7 +7,7 @@ export type Source = 'vtop' | 'lms' | 'vitol';
 export type PortalState = 'synced' | 'partial' | 'signed_out' | 'failed' | 'reading';
 export interface PortalStatus {state: PortalState; at: number; syncedAt?: number; count?: number; message?: string}
 /** `vault` tells CATlas only whether sign-ins are saved, never for whom. */
-export interface ConnectStatus {linked: boolean; vault: VaultStatus['state']; portals: Partial<Record<Source, PortalStatus>>}
+export interface ConnectStatus {linked: boolean; /** Which CATlas workspace this browser is linked to. */ workspace?: string; vault: VaultStatus['state']; portals: Partial<Record<Source, PortalStatus>>}
 
 /** Sent by a portal page to the background worker. */
 export type PortalMessage =
@@ -15,8 +15,8 @@ export type PortalMessage =
   | {type: 'progress'; source: Source; state: 'signed_out' | 'failed' | 'reading'; message?: string; forced?: boolean}
   /** The sign-in form is on screen: ask for the login to put into it. */
   | {type: 'login'; source: Source; /** This is VTOP's first page, not the form itself. */ first?: boolean}
-  | {type: 'accounts'; source: 'vtop'; accounts: PortalAccounts}
-  | {type: 'upload'; source: Source; upload: CompanionUpload; timetable?: VerifiedTimetable};
+  | {type: 'accounts'; source: 'vtop'; account: string; accounts: PortalAccounts}
+  | {type: 'upload'; source: Source; account: string; upload: CompanionUpload; timetable?: VerifiedTimetable};
 /** Sent by the popup or by the CATlas page. */
 export type ControlMessage = {type: 'status'} | {type: 'sync'} | {type: 'pair'; code: string} | {type: 'unlink'};
 /** Sent by the worker to its own background page. */

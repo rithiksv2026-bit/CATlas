@@ -98,6 +98,17 @@ try:
         again = site.evaluate("fetch('/api/v1/workspace').then(r=>r.json())")
         ok('syncing again creates no duplicates', len(again['events']) == len(data['events']))
 
+        # Someone else signs in to LMS in this browser: their work must not reach the linked student.
+        own_accounts = worker.evaluate("chrome.storage.local.get('accounts').then(x=>x.accounts)")
+        ok('the extension keeps only fingerprints of the portal accounts', sorted(own_accounts) == ['lms', 'vitolcc.vit.ac.in', 'vtop'] and all(len(x) == 64 for x in own_accounts.values()), json.dumps(own_accounts))
+        worker.evaluate("a=>chrome.storage.local.set({accounts:{...a,lms:'another student'}})", own_accounts)
+        uploads = []; ctx.on('request', lambda r: uploads.append(r.post_data or '') if r.url.endswith('/companion/ingest') else None)
+        site.evaluate("window.postMessage({to:'catlas-connect',type:'sync'},location.origin)")
+        wait_for(lambda: portals()['lms']['state'] == 'failed' and 'Another LMS account' in portals()['lms'].get('message', ''), 60, 'refusing another account')
+        ok('another student\'s portal account is refused and reported', not [x for x in uploads if '"source":"lms"' in x])
+        worker.evaluate('a=>chrome.storage.local.set({accounts:a})', own_accounts)
+        wait_for(lambda: not [x for x in ctx.pages if 'vit.ac.in' in x.url] and all(portals()[s]['state'] != 'reading' for s in portals()), 60, 'that sync to end')
+
         # The timer: portals go stale, no portal tab is open, and none may be opened.
         worker.evaluate("chrome.storage.local.get('portals').then(({portals})=>{for(const p of Object.values(portals))p.syncedAt=1;return chrome.storage.local.set({portals})})")
         opened = []; ctx.on('page', lambda x: opened.append(x.url))
