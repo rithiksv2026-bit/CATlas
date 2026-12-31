@@ -6,8 +6,9 @@ import net from 'node:net';
 import {existsSync, readFileSync} from 'node:fs';
 
 const [cert, key, port, site, portals, real] = process.argv.slice(2);
+// The local server is reached over plain HTTP and compares the page's origin with that, so the scheme is translated with it.
 const front = https.createServer({cert: readFileSync(cert), key: readFileSync(key)}, (req, res) => {
-  const up = http.request({host: '127.0.0.1', port: Number(site), method: req.method, path: req.url, headers: {...req.headers, 'x-forwarded-proto': 'https'}}, answer => {
+  const up = http.request({host: '127.0.0.1', port: Number(site), method: req.method, path: req.url, headers: {...req.headers, ...(req.headers.origin === 'https://catalystcc.vercel.app' ? {origin: 'http://catalystcc.vercel.app'} : {})}}, answer => {
     res.writeHead(answer.statusCode, answer.headers); answer.pipe(res);
   });
   up.on('error', () => res.writeHead(502).end());

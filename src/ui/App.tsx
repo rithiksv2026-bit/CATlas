@@ -116,7 +116,8 @@ export function App() {
     const response=await fetch('/api/v1/workspaces',{method:'POST'}).catch(()=>null);
     if (response?.ok) await refreshData();
     if (response?.ok && inAndroidApp()) { navigateTo('dashboard'); await syncSourceRef.current?.('all'); return; }
-    navigateTo(response?.ok ? 'sources' : 'landing');
+    if (!response?.ok) throw new Error('Workspace unavailable');
+    navigateTo('sources');
   },[navigateTo,refreshData]);
   const installButton=appInstall.installed ? null : (
     <Button type="button" variant="outline" onClick={() => void appInstall.install()} leftIcon={<Download size={16} aria-hidden="true"/>}>
@@ -292,7 +293,7 @@ export function App() {
         {blockedLoginTarget && !isOffline && <aside className="workspace-note mb-4" aria-label="VTOP sign-in">
           <p role="status"><strong>VTOP is asking for reCAPTCHA right now.</strong> That check only works on VTOP's own page, so it can't be completed here. On a laptop, CATlas Connect reads VTOP after you sign in there. LMS and VITOL can be connected without VTOP.</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button type="button" size="sm" onClick={()=>{setBlockedLoginTarget(null);if(isAuthenticated)navigateTo('sources');else void startWorkspace();}}>See other ways to connect</Button>
+            <Button type="button" size="sm" onClick={()=>{setBlockedLoginTarget(null);if(isAuthenticated)navigateTo('sources');else void startWorkspace().catch(()=>navigateTo('landing'));}}>See other ways to connect</Button>
             <Button type="button" size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Try VTOP again</Button>
             <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
             <Button size="sm" variant="ghost" onClick={()=>setBlockedLoginTarget(null)}>Dismiss</Button>

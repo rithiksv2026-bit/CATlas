@@ -13,9 +13,10 @@ export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}:
   onOpenLogin: () => void; onStart: () => Promise<void>; onLinkCode: () => void; installButton?: React.ReactNode;
 }) {
   const [starting, setStarting] = useState(false);
+  const [failed, setFailed] = useState(false);
   const app = inAndroidApp();
   const invited = new URLSearchParams(window.location.search).has('join');
-  const start = async () => { setStarting(true); try { await onStart(); } finally { setStarting(false); } };
+  const start = async () => { setStarting(true); setFailed(false); try { await onStart(); } catch { setFailed(true); } finally { setStarting(false); } };
   return <div className="landing">
     <section className="landing-lead">
       <h1>Every exam and deadline, on one line.</h1>
@@ -25,6 +26,7 @@ export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}:
         <Button size="lg" isLoading={starting} disabled={starting} onClick={() => void start()} rightIcon={<ArrowRight size={18} aria-hidden="true"/>}>{app ? 'Sync my schedule' : connectInstalled() ? 'Connect with the extension' : 'Get started'}</Button>
         {!app && <Button size="lg" variant="outline" onClick={onOpenLogin}>Sign in with VTOP</Button>}
       </div>
+      {failed && <p role="alert" className="connect-error">CATlas could not start. Check your connection and try again.</p>}
       <p className="landing-links">
         <button type="button" className="workspace-text-link" onClick={onLinkCode}>I have a code from my laptop</button>
         {installButton}
