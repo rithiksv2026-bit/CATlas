@@ -1,4 +1,4 @@
-import React, {useMemo} from 'react';
+import React, {useMemo, useRef} from 'react';
 import {Button} from '../components/Button.js';
 import {Go} from '../components/Go.js';
 import {Runway} from '../components/Runway.js';
@@ -26,9 +26,12 @@ function headline({event, line, verb, day, clock: time}: Stop) {
 }
 
 export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
-  const {events, sourceReports, navigateTo, isOffline, timetable, review = []} = useApp();
+  const {events, sourceReports, navigateTo, isOffline, timetable, review = [], currentUser} = useApp();
   const stops = useMemo(() => upcomingStops(events), [events]);
   const courses = useMemo(() => buildCourses(timetable, events), [timetable, events]);
+  const known = useRef<Set<string>>(null);
+  known.current ??= new Set(stops.map(stop => stop.event.id));
+  const arrived = new Set(stops.map(stop => stop.event.id).filter(id => !known.current!.has(id)));
   const next = stops[0], nextExam = stops.find(stop => stop.line === 'vtop')?.event;
   const connected = LINES.some(id => sourceReports[id]?.isConfigured || sourceReports[id]?.lastSuccessfulSyncAt);
   const today = todayName(), classDay = DAYS.includes(today) && classesOn(courses, today).length > 0;
@@ -47,16 +50,17 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
       <p>{review.length === 1 ? '1 portal course is' : `${review.length} portal courses are`} not confirmed by your VTOP timetable. Say once whether {review.length === 1 ? 'it is' : 'they are'} yours.</p>
       <Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check now</Go>
     </div>}
-    {stops.length > 0 && <Runway stops={stops}/>}
+    {stops.length > 0 && <Runway stops={stops} arrived={arrived}/>}
     <div className="split">
       <section className="section" aria-labelledby="next-heading">
         <h2 id="next-heading">Next up</h2>
-        {stops.length ? <StopList stops={stops}/> : <div className="empty">
+        {stops.length ? <StopList stops={stops} arrived={arrived}/> : <div className="empty">
           <p>{connected ? 'Your synced portals have no upcoming exams, assignments or quizzes. New ones appear here after a sync.'
             : 'CATlas reads your timetable and exams from VTOP, then shows only the LMS and VITOL work that belongs to your own teachers.'}</p>
           {!isOffline && <div className="actions">
             {connected ? <Button variant="outline" onClick={() => navigateTo('sources')}>Check connections</Button> : <>
-              {onOpenVtop && <Button onClick={onOpenVtop}>Sign in with VTOP</Button>}
+              {/* Everyone else already has this button in the notice above the page. */}
+              {onOpenVtop && currentUser?.workspace && sourceReports.vtop?.status !== 'auth_required' && <Button onClick={onOpenVtop}>Sign in with VTOP</Button>}
               <Button variant="outline" onClick={() => navigateTo('sources')}>See other ways to connect</Button>
             </>}
           </div>}

@@ -14,7 +14,7 @@ export function daysAway(day: string, now?: number) {
 }
 
 /** Exams and deadlines in the order they arrive, grouped by day. */
-export function StopList({stops, showSource = true}: {stops: Stop[]; showSource?: boolean}) {
+export function StopList({stops, showSource = true, arrived}: {stops: Stop[]; showSource?: boolean; arrived?: Set<string>}) {
   const [all, setAll] = useState(false);
   return <div>
     {byDay(all ? stops : stops.slice(0, FIRST)).map(({day, stops: items}) => <div key={day} className="day">
@@ -22,7 +22,7 @@ export function StopList({stops, showSource = true}: {stops: Stop[]; showSource?
       <ul className="rows">{items.map(stop => {
         const {event, line} = stop, href = safeHref(event.submissionUrl);
         const course = event.courseTitle || (event.courseCode === 'UNKNOWN' ? '' : event.courseCode);
-        return <li key={event.id} className="row" data-event-id={event.id}>
+        return <li key={event.id} className="row" data-event-id={event.id} data-new={arrived?.has(event.id) || undefined}>
           <span className="row-time">{stop.clock ?? 'All day'}</span>
           <div>
             {line === 'vtop'

@@ -15,12 +15,17 @@ export class NotificationGenerator {
   constructor(private repository: AcademicEventRepository) {}
 
   public notifyNewEvent(event: CanonicalEvent): void {
-    const title = `New ${event.kind.toUpperCase()}: ${event.courseCode}`;
-    const due=event.dueAt?new Date(event.dueAt):undefined;
-    const validDue=due&&Number.isFinite(due.getTime())?due:undefined;
-    const dateStr = event.startsOn || (validDue ? new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(validDue) : 'TBD');
-    const timeStr = event.startsAt || (!event.startsOn&&validDue ? new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(validDue) : '');
-    const body = `${event.title} scheduled for ${dateStr} ${timeStr}`.trim();
+    const kind = event.kind.length > 3 ? event.kind.replaceAll('_', ' ').toLowerCase() : event.kind.toUpperCase();
+    const title = `New ${kind}: ${event.courseTitle || event.courseCode}`;
+    const day = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short'});
+    const clock = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true});
+    const at = (value?: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value) : undefined;
+    const starts = event.startsOn ? at(`${event.startsOn}T${event.startsAt || '00:00'}:00+05:30`) : undefined;
+    const when = starts ?? at(event.dueAt);
+    const timed = starts ? !!event.startsAt : true;
+    const body = when
+      ? `${event.title}, ${starts ? 'on' : 'due'} ${day.format(when)}${timed ? ` at ${clock.format(when)}` : ''}`
+      : `${event.title}, date not published yet`;
 
     this.dispatch(event.ownerUserId, event.id, event.currentVersion, 'new_event', title, body, {
       courseCode: event.courseCode,

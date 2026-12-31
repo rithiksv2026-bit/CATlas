@@ -80,22 +80,30 @@ const installSteps = {
   ],
   computer: [
     <>In <strong>Chrome or Edge</strong>, choose the install icon in the address bar or the install option in the browser menu.</>,
-    <>In <strong>Safari on Mac</strong>, choose <strong>File → Add to Dock</strong>.</>,
+    <>In <strong>Safari on Mac</strong>, choose <strong>File</strong>, then <strong>Add to Dock</strong>.</>,
   ],
 };
 
 export function InstallAppInstructions({open, onClose}: {open: boolean; onClose: () => void}) {
   const [device, setDevice] = useState(currentDevice);
-  return <Modal isOpen={open} onClose={onClose} title="Install CATlas" className="install-sheet">
-    <div style={{display:"flex",alignItems:"center",gap:12,padding:"4px 0 12px"}}><img src="/icons/catlas.svg" width="52" height="52" alt="" style={{borderRadius:13}}/><div><strong>CATlas</strong><p style={{margin:"3px 0 0",fontSize:13,color:"var(--text-muted)"}}>Your semester, mapped.</p></div></div>
-    <div className="install-device-picker" role="group" aria-label="Choose your device">
-      {devices.map(option => (
-        <button type="button" key={option.id} aria-pressed={device === option.id}
-          onClick={() => setDevice(option.id)}>{option.label}</button>
-      ))}
+  return <Modal isOpen={open} onClose={onClose} title="Install CATlas">
+    <div className="grid gap-4">
+      <div className="flex items-center gap-3">
+        <img src="/icons/catlas.svg" width="44" height="44" alt="" className="rounded-lg"/>
+        <div>
+          <strong>CATlas</strong>
+          <p className="small muted">Your semester, mapped.</p>
+        </div>
+      </div>
+      <div className="segmented justify-self-start" role="group" aria-label="Choose your device">
+        {devices.map(option => (
+          <button type="button" key={option.id} aria-pressed={device === option.id}
+            onClick={() => setDevice(option.id)}>{option.label}</button>
+        ))}
+      </div>
+      <ol className="steps" aria-live="polite">
+        {installSteps[device].map((step, index) => <li key={index}>{step}</li>)}
+      </ol>
     </div>
-    <ol className="install-steps" aria-live="polite">
-      {installSteps[device].map((step, index) => <li key={index}><span>{step}</span></li>)}
-    </ol>
   </Modal>;
 }

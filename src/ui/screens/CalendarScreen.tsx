@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useApp } from '../context/AppContext.js';
 import { safeHref } from '../format.js';
-import { getSourceColor } from '../components/ExamTicketCard.js';
+import { SourceMark } from '../components/Badge.js';
 import { Button } from '../components/Button.js';
+import { Go } from '../components/Go.js';
 import { Modal } from '../components/Modal.js';
 import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 import { PlannerEventForm } from '../components/PlannerEventForm.js';
 import type { PersonalEvent } from '../../domain/classrooms.js';
 import { getExamTiming, isVisibleOfficialExam } from '../../domain/examVisibility.js';
+import { clock } from '../courses.js';
 import { mergeCalendarGroups, type AcademicCalendarEntry, type AcademicCalendarEventType } from '../types.js';
 
 const views = ['Month', 'Week', 'Agenda'] as const;
@@ -18,16 +20,16 @@ const sources = [
 ] as const;
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const istDate = new Intl.DateTimeFormat('en-CA', {
-  timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit',
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 const dayLabel = new Intl.DateTimeFormat('en-IN', {
-  timeZone:'UTC', day:'numeric', month:'long', year:'numeric',
+  timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric',
 });
-const monthLabel = new Intl.DateTimeFormat('en-IN', {timeZone:'UTC', month:'long', year:'numeric'});
-const clockLabel = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit'});
+const monthLabel = new Intl.DateTimeFormat('en-IN', {timeZone: 'UTC', month: 'long', year: 'numeric'});
+const clockLabel = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit'});
 const asDate = (key: string) => new Date(key + 'T00:00:00Z');
-const keyOf = (date: Date) => date.toISOString().slice(0,10);
-const classEventLabels = {reminder:'Class reminder', deadline:'Class deadline', project:'Class project', event:'Class event'};
+const keyOf = (date: Date) => date.toISOString().slice(0, 10);
+const classEventLabels = {reminder: 'Class reminder', deadline: 'Class deadline', project: 'Class project', event: 'Class event'};
 type DayType = AcademicCalendarEventType;
 const academicTypeLabels: Record<DayType, string> = {
   holiday: 'Holiday',
@@ -36,13 +38,6 @@ const academicTypeLabels: Record<DayType, string> = {
   exam: 'Exam / Assessment',
   other: 'Academic Event',
 };
-const dayBadgeShort: Record<DayType, string> = {
-  holiday: 'Hol',
-  no_instructional: 'No Inst',
-  instructional: 'Inst',
-  exam: 'Exam',
-  other: 'Event',
-};
 const dayBadgeFull: Record<DayType, string> = {
   holiday: 'Holiday',
   no_instructional: 'No Instructional Day',
@@ -50,32 +45,13 @@ const dayBadgeFull: Record<DayType, string> = {
   exam: 'Exam Day',
   other: 'Academic Event',
 };
-
-function isHighlightedDetail(detail: string): boolean {
-  return !/^\(\s*(?:working\s*day|general)\s*\)$/i.test(detail.trim());
-}
-
-function compactDetailLabel(detail: string): string {
-  const inner = detail.replace(/^\(|\)$/g, '').trim();
-  const parts: string[] = [];
-  if (/\bfid\b/i.test(inner)) parts.push('FID');
-  if (/\blid\b/i.test(inner)) parts.push('LID');
-  if (/\badd\s*or\s*drop\b/i.test(inner)) parts.push('Add/Drop');
-  if (/\bfee\s*payment\b/i.test(inner)) parts.push('Fee Due');
-  if (/\blab\s*fat\b/i.test(inner)) parts.push('LAB FAT');
-  else if (/\bfat\b/i.test(inner)) parts.push('FAT');
-  if (/\bcat\s*-?\s*(?:ii|2)\b/i.test(inner)) parts.push('CAT-II');
-  else if (/\bcat\s*-?\s*(?:i|1)\b/i.test(inner)) parts.push('CAT-I');
-  const dayOrder = /\b(mon|tue|wed|thu|fri|sat)(?:day|nesday|rsday|urday)?\s+day\s*order\b/i.exec(inner);
-  if (dayOrder) {
-    const abbr = dayOrder[1]!.slice(0, 1).toUpperCase() + dayOrder[1]!.slice(1, 3).toLowerCase();
-    parts.push(`${abbr} DO`);
-  }
-  if (/\bvacation\b/i.test(inner)) parts.push('Vacation');
-  if (parts.length > 0) return parts.slice(0, 2).join(' · ');
-  if (/^\s*working\s*day\s*$/i.test(inner)) return 'Work';
-  return inner.length > 14 ? `${inner.slice(0, 12).trim()}…` : inner;
-}
+const academicTagTone: Record<DayType, 'ok' | 'warn' | 'bad' | 'info' | undefined> = {
+  holiday: 'bad',
+  no_instructional: undefined,
+  instructional: 'ok',
+  exam: 'warn',
+  other: 'info',
+};
 
 function desktopBadgeLabel(dayType: DayType, acalEntries: AcademicCalendarEntry[]): string {
   if (dayType === 'exam') {
@@ -85,7 +61,7 @@ function desktopBadgeLabel(dayType: DayType, acalEntries: AcademicCalendarEntry[
         return match.title;
       }
       const examHint = match.detail?.match(/\b(CAT\s*-?\s*(?:II|I|1|2)|LAB\s*FAT|FAT)\b/i);
-      if (examHint) return examHint[1]!.toUpperCase();
+      if (examHint) return examHint[1]!;
     }
   }
   return dayBadgeFull[dayType];
@@ -97,7 +73,7 @@ type CalendarItem = {
   academicType?: DayType;
 };
 
-export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
+export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void}) {
   const {
     events,
     academicCalendar = [],
@@ -108,7 +84,6 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     selectAcademicCalendarGroup,
     rooms,
     personalEvents = [],
-    navigateTo,
     currentUser,
     sourceReports,
     classroomAction,
@@ -133,14 +108,14 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
 
   const inspectDate = (date: string, hasEvents: boolean) => {
     setSelected(date);
-    if (!hasEvents || !window.matchMedia('(max-width: 800px)').matches) return;
+    if (!hasEvents || !window.matchMedia('(max-width: 860px)').matches) return;
     window.requestAnimationFrame(() => {
       const details = dateDetails.current;
-      const navigationTop = document.querySelector('.workspace-mobile')?.getBoundingClientRect().top;
+      const navigationTop = document.querySelector('.tabbar')?.getBoundingClientRect().top;
       const visibleBottom = navigationTop ?? document.documentElement.clientHeight;
       if (!details || details.getBoundingClientRect().bottom <= visibleBottom - 8) return;
-      details.focus({preventScroll:true});
-      details.scrollIntoView({block:'start'});
+      details.focus({preventScroll: true});
+      details.scrollIntoView({block: 'start'});
     });
   };
 
@@ -163,19 +138,25 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     const validInstant = instant && Number.isFinite(instant.getTime()) ? instant : undefined;
     const date = event.startsOn || (validInstant && istDate.format(validInstant)) || event.calendarDate;
     if (!date) return [];
+    const labelParts = [
+      event.origin.toUpperCase(),
+      event.courseCode || undefined,
+      event.calendarDate && !event.dueAt && !event.startsAt ? 'Time not published' : undefined,
+    ].filter(Boolean);
     return [{
-      id:event.id, title:event.title, origin:event.origin, date,
-      time:event.startsAt || (validInstant && clockLabel.format(validInstant)),
-      label:event.origin.toUpperCase() + (event.courseCode ? ' · ' + event.courseCode : '') + (event.calendarDate && !event.dueAt && !event.startsAt ? ' · Time not published' : ''),
-      link:event.origin === 'lms' || event.origin === 'vitol' ? event.submissionUrl : undefined,
-      past:['past','completed'].includes(getExamTiming(event) || ''),
+      id: event.id, title: event.title, origin: event.origin, date,
+      time: event.startsAt || (validInstant && clockLabel.format(validInstant)),
+      label: labelParts.join(', '),
+      link: event.origin === 'lms' || event.origin === 'vitol' ? event.submissionUrl : undefined,
+      past: ['past', 'completed'].includes(getExamTiming(event) || ''),
     }];
   });
   const classEvents: CalendarItem[] = rooms.flatMap(room => room.deadlines.map(event => ({
-    ...event, origin:'room', label:room.name + ' · ' + classEventLabels[event.kind], link:event.submissionLink,
+    ...event, origin: 'room', label: `${room.name}, ${classEventLabels[event.kind]}`, link: event.submissionLink,
   })));
-  const ownEvents: CalendarItem[] = personalEvents.map(event => ({...event, origin:'personal',
-    label:'Personal', link:event.submissionLink}));
+  const ownEvents: CalendarItem[] = personalEvents.map(event => ({
+    ...event, origin: 'personal', label: 'Personal', link: event.submissionLink,
+  }));
   const selectedGroupId = academicCalendarGroupId || 'ALL';
   const calendarGroups = mergeCalendarGroups(academicCalendarGroups).filter(g => /^general\b/i.test(g.label));
   const activeGroupId = calendarGroups.some(g => g.id === selectedGroupId) ? selectedGroupId : 'ALL';
@@ -200,7 +181,7 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
     ) {
       // One attempt only: a failure changes this effect's dependencies, so retrying here would loop against VTOP.
       autoLoadTried.current = true;
-      void selectAcademicCalendarGroup(activeGroupId);
+      void selectAcademicCalendarGroup(activeGroupId, true);
     }
   }, [
     isOffline,
@@ -229,13 +210,18 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
       !entry.title.toLowerCase().includes(category.toLowerCase()) &&
       !typeLabel.toLowerCase().includes(category.toLowerCase())
     );
+    const labelParts = [
+      'VTOP Academic Calendar',
+      groupLabel,
+      `${typeLabel}${showCategory ? ` (${category})` : ''}`,
+    ].filter(Boolean);
     return {
       id: entry.id,
       title: entry.title,
       detail: entry.detail,
       origin: 'academic',
       date: entry.date,
-      label: `VTOP Academic Calendar${groupLabel ? ` · ${groupLabel}` : ''} · ${typeLabel}${showCategory ? ` (${category})` : ''}`,
+      label: labelParts.join(', '),
       academicType: entry.type,
     };
   });
@@ -296,93 +282,92 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
   };
 
   const renderEvents = (items: CalendarItem[]) => (
-    <ul className="planner-event-list">
+    <ul className="rows">
       {items.map(event => {
         const link = safeHref(event.link);
         const showDetail = shouldShowEventDetail(event);
+        const metaParts = [
+          event.label,
+          event.past ? (event.origin === 'vtop' ? 'Past exam' : 'Past') : undefined,
+        ].filter(Boolean);
         return (
-        <li key={event.id} className="planner-event" data-event-id={event.id} data-past={event.past || undefined} data-academic-type={event.academicType}>
-          <i style={{background:event.academicType === 'holiday' ? 'var(--bad)' : event.academicType === 'no_instructional' ? 'var(--ink-3)' : event.academicType === 'exam' ? 'var(--warn)' : getSourceColor(event.origin)}} aria-hidden="true"/>
-          <div className="min-w-0">
-            <div className="catlas-event-title-row">
-              <strong>{link && !isOffline ? <a className="workspace-text-link" href={link} target="_blank" rel="noopener noreferrer">{event.title}</a> : event.title}</strong>
-              {showDetail && (
-                <>
-                  {' '}
-                  <span className="catlas-acal-event-detail" data-highlight={isHighlightedDetail(event.detail!) || undefined}>
-                    {event.detail}
-                  </span>
-                </>
-              )}
-              {event.academicType && (
-                <>
-                  {' '}
-                  <span className="catlas-day-pill" data-day-type={event.academicType}>{academicTypeLabels[event.academicType]}</span>
-                </>
+          <li key={event.id} className="row" data-event-id={event.id} data-past={event.past || undefined} data-done={event.past || undefined} data-academic-type={event.academicType}>
+            <span className="row-time">{event.time ? clock(event.time) : ['vtop', 'lms', 'vitol'].includes(event.origin) ? 'No time yet' : 'All day'}</span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-2">
+                {link && !isOffline
+                  ? <a className="row-title" href={link} target="_blank" rel="noopener noreferrer">{event.title}</a>
+                  : <span className="row-title">{event.title}</span>}
+                {showDetail && <span className="small muted">{event.detail}</span>}
+                {event.academicType && event.title !== academicTypeLabels[event.academicType] && <span className="tag" data-tone={academicTagTone[event.academicType]}>{academicTypeLabels[event.academicType]}</span>}
+              </div>
+              <p className="row-sub">{metaParts.join(', ')}</p>
+              {event.notes && <p className="small muted mt-1">{event.notes}</p>}
+              {(event.origin === 'vtop' || event.roomId || (event.origin === 'personal' && !isOffline)) && (
+                <div className="actions mt-1.5">
+                  {event.origin === 'vtop' && (
+                    <Go className="link small" to="exam-detail" params={{eventId: event.id}}>Details & seating</Go>
+                  )}
+                  {event.roomId && (
+                    <Go className="link small" to="room-detail" params={{roomId: event.roomId}}>Open group</Go>
+                  )}
+                  {event.origin === 'personal' && !isOffline && <>
+                    <button type="button" className="link small" aria-label={'Edit ' + event.title}
+                      onClick={() => setEditing(personalEvents.find(item => item.id === event.id) ?? null)}>Edit</button>
+                    <button type="button" className="link small" disabled={!!removing}
+                      aria-label={'Remove ' + event.title} onClick={async () => {
+                        setRemoving(event.id);
+                        try { await classroomAction({type: 'personal-remove', eventId: event.id}); }
+                        finally { setRemoving(undefined); }
+                      }}>Remove</button>
+                  </>}
+                </div>
               )}
             </div>
-            <p className="calendar-event-meta">{event.label}{event.time ? ' · ' + event.time + ' IST' : ''}{event.past ? (event.origin === 'vtop' ? ' · Past exam' : ' · Past') : ''}</p>
-            {event.notes && <p className="calendar-event-note">{event.notes}</p>}
-          </div>
-          {event.origin === 'vtop' && (
-            <button type="button" className="workspace-text-link"
-              onClick={() => navigateTo('exam-detail', {eventId:event.id})}>
-              Details & seating <ArrowRight size={15} aria-hidden="true"/>
-            </button>
-          )}
-          {event.roomId && <button type="button" className="workspace-text-link"
-            onClick={() => navigateTo('room-detail', {roomId:event.roomId})}>Open group</button>}
-          {event.origin === 'personal' && !isOffline && <div className="calendar-personal-actions flex flex-wrap gap-2">
-            <button type="button" className="workspace-text-link" aria-label={'Edit ' + event.title}
-              onClick={() => setEditing(personalEvents.find(item=>item.id===event.id) ?? null)}>Edit</button>
-            <button type="button" className="workspace-text-link" disabled={!!removing}
-            aria-label={'Remove ' + event.title} onClick={async () => {
-              setRemoving(event.id);
-              try { await classroomAction({type:'personal-remove', eventId:event.id}); }
-              finally { setRemoving(undefined); }
-            }}>Remove</button>
-          </div>}
-        </li>
+            <div className="row-side"><SourceMark source={event.origin}/></div>
+          </li>
         );
       })}
     </ul>
   );
 
   return (
-    <div className="calendar-screen">
-      <Modal isOpen={adding || !!editing} onClose={() => {setAdding(false);setEditing(null);}}
-        title={editing ? 'Edit personal event' : 'Add to calendar'} className="planner-dialog">
+    <div className="page">
+      <Modal isOpen={adding || !!editing} onClose={() => { setAdding(false); setEditing(null); }}
+        title={editing ? 'Edit personal event' : 'Add to calendar'}>
         <PlannerEventForm key={editing?.id ?? 'add'} date={editing?.date ?? selected} existing={editing ?? undefined}
-          onSaved={date => {setSelected(date);setSource('all');setAdding(false);setEditing(null);}}/>
+          onSaved={date => { setSelected(date); setSource('all'); setAdding(false); setEditing(null); }}/>
       </Modal>
-      <div className="calendar-toolbar">
+
+      <header className="page-head">
         <div>
-          <p className="workspace-kicker">Calendar</p>
           <h1>{view === 'Agenda' ? 'Agenda' : monthLabel.format(asDate(selected))}</h1>
+          <p>Exams, deadlines, academic calendar and personal events.</p>
         </div>
-        <div className="calendar-actions">
-          <Button className="classroom-primary calendar-add-event" disabled={isOffline} leftIcon={<Plus size={17} aria-hidden="true"/>} onClick={() => setAdding(true)}>Add event</Button>
+        <div className="actions">
+          <Button size="sm" disabled={isOffline} leftIcon={<Plus size={16} aria-hidden="true"/>} onClick={() => setAdding(true)}>Add event</Button>
           {view !== 'Agenda' && (
-            <div className="calendar-stepper">
+            <div className="segmented" role="group" aria-label="Change dates">
               <button type="button" aria-label={view === 'Week' ? 'Previous week' : 'Previous month'} onClick={() => movePeriod(-1)}>
-                <ChevronLeft size={16} aria-hidden="true"/><span>Prev</span>
+                <ChevronLeft size={16} aria-hidden="true"/>
               </button>
               <button type="button" onClick={() => setSelected(today)}>Today</button>
               <button type="button" aria-label={view === 'Week' ? 'Next week' : 'Next month'} onClick={() => movePeriod(1)}>
-                <span>Next</span><ChevronRight size={16} aria-hidden="true"/>
+                <ChevronRight size={16} aria-hidden="true"/>
               </button>
             </div>
           )}
-          <div className="calendar-view-switch" role="group" aria-label="Calendar view">
+          <div className="segmented" role="group" aria-label="Calendar view">
             {views.map(option => (
               <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)}>{option}</button>
             ))}
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="workspace-note flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p role="status"><strong>VTOP exams</strong>{' · '}
+      <div className="notice">
+        <p role="status">
+          <strong>VTOP exams: </strong>
           {syncingExams
             ? syncJob.status === 'running' ? 'Syncing…' : syncJob.message || 'Waiting to sync…'
             : <LastSuccessfulSync at={examSync?.lastSuccessfulSyncAt}/>}
@@ -390,33 +375,36 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
             {(needsReconnect || examSync?.lastErrorCode === 'AUTH_EXPIRED' || examSync?.lastErrorCode === 'SESSION_UNVERIFIED')
               ? 'VTOP signed you out. Sign in again for calendar updates.'
               : 'Latest sync failed.'}
-            {events.some(event=>event.origin === 'vtop') && ' Showing saved exams.'}
+            {events.some(event => event.origin === 'vtop') && ' Showing saved exams.'}
           </span>}
-          {displayedAcademicEntries.length > 0 && <span className="block mt-1 text-xs text-[var(--ink-2)]">Academic calendar synced · {displayedAcademicEntries.length} entries</span>}
+          {displayedAcademicEntries.length > 0 && <span className="block mt-1 small muted">Academic calendar synced, {displayedAcademicEntries.length} {displayedAcademicEntries.length === 1 ? 'entry' : 'entries'}</span>}
           {loadingAcademicGroup && (
-            <span className="block mt-1 text-xs text-[var(--brand)] font-semibold">
+            <span className="block mt-1 small" style={{color: 'var(--brand)'}}>
               Loading {groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…
             </span>
           )}
         </p>
-        {!isOffline && !syncJob && !syncInProgress && (needsReconnect || needsConnection || examSync?.status === 'degraded') &&
-          <button type="button" className="workspace-text-link"
-            onClick={needsReconnect || needsConnection ? onReconnectVtop : ()=>void syncSource('vtop')}>
+        {!isOffline && !syncJob && !syncInProgress && (needsReconnect || needsConnection || examSync?.status === 'degraded') && (
+          <Button size="sm" variant="outline"
+            onClick={needsReconnect || needsConnection ? onReconnectVtop : () => void syncSource('vtop')}>
             {needsReconnect ? 'Sign in to VTOP' : needsConnection ? 'Connect VTOP' : 'Retry VTOP sync'}
-          </button>}
+          </Button>
+        )}
       </div>
 
-      <div className="calendar-filters" role="group" aria-label="Filter by source">
-        {sources.map(([value,label]) => (
-          <button key={value} type="button" aria-pressed={source === value} onClick={() => setSource(value)}>
-            {value !== 'all' && <i style={{background:getSourceColor(value)}} aria-hidden="true"/>}
-            {label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="filters" role="group" aria-label="Filter by source">
+          {sources.map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={source === value} onClick={() => setSource(value)}>
+              {label}
+            </button>
+          ))}
+        </div>
         <select
-          id="catlas-acal-select"
+          id="acal-group-select"
           aria-label="Select academic calendar group"
-          className="catlas-acal-select"
+          className="input"
+          style={{width: 'auto', minWidth: 180}}
           value={activeGroupId}
           disabled={Boolean(loadingAcademicGroup || syncInProgress)}
           onChange={e => void selectAcademicCalendarGroup?.(e.target.value)}
@@ -429,114 +417,79 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
         </select>
       </div>
 
-      {view !== 'Agenda' && (
-        <div className="catlas-acal-legend" aria-label="Calendar day color legend">
-          <span className="catlas-legend-item" data-day-type="instructional"><i aria-hidden="true"/>Instructional Day</span>
-          <span className="catlas-legend-item" data-day-type="holiday"><i aria-hidden="true"/>Holiday</span>
-          <span className="catlas-legend-item" data-day-type="no_instructional"><i aria-hidden="true"/>No Instructional Day</span>
-          <span className="catlas-legend-item" data-day-type="exam"><i aria-hidden="true"/>Exam</span>
-          <span className="catlas-legend-item" data-day-type="other"><i aria-hidden="true"/>Milestone / Event</span>
-        </div>
-      )}
-
       {view === 'Agenda' ? (() => {
         const sortedDates = [...byDate.keys()].sort();
         const upcomingDates = sortedDates.filter(date => date >= today);
         const earlierDates = sortedDates.filter(date => date < today).reverse();
         return (
-          <div key={`${view}-${source}`} className="calendar-agenda catlas-cal-swap">
-            {byDate.size === 0 && <p className="workspace-note">{emptyMessage}</p>}
-            {upcomingDates.map(date => (
-              <section key={date}>
-                <h2><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h2>
-                {renderEvents(byDate.get(date)!)}
-              </section>
-            ))}
-            {earlierDates.length > 0 && (
-              <div className="calendar-agenda-earlier" role="region" aria-label="Earlier">
-                <h2 className="calendar-agenda-section-title">Earlier</h2>
-                {earlierDates.map(date => (
-                  <section key={date}>
-                    <h3><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h3>
+          <div key={`${view}-${source}`} className="stack">
+            {byDate.size === 0 && <div className="empty"><p>{emptyMessage}</p></div>}
+            {upcomingDates.length > 0 && (
+              <div>
+                {upcomingDates.map(date => (
+                  <div key={date} className="day">
+                    <h2 className="day-name"><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h2>
                     {renderEvents(byDate.get(date)!)}
-                  </section>
+                  </div>
                 ))}
               </div>
+            )}
+            {earlierDates.length > 0 && (
+              <section className="section" aria-label="Earlier">
+                <h2>Earlier</h2>
+                <div>
+                  {earlierDates.map(date => (
+                    <div key={date} className="day">
+                      <h3 className="day-name"><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h3>
+                      {renderEvents(byDate.get(date)!)}
+                    </div>
+                  ))}
+                </div>
+              </section>
             )}
           </div>
         );
       })() : (
-        <div className="calendar-layout">
-          <section ref={dateGrid} className="calendar-sheet" aria-label={view === 'Week' ? 'Week dates' : 'Month dates'}>
-            <div className="calendar-weekdays" aria-hidden="true">
+        <div className="cal-layout">
+          <section ref={dateGrid} className="cal-grid" aria-label={view === 'Week' ? 'Week dates' : 'Month dates'}>
+            <div className="cal-head" aria-hidden="true">
               {weekdays.map(weekday => <span key={weekday}>{weekday}</span>)}
             </div>
-            <div key={`${view}-${periodKey}-${source}`} className="calendar-days catlas-cal-swap">
+            <div key={`${view}-${periodKey}-${source}`} className="cal-days">
               {cells.map(date => {
                 const key = keyOf(date);
                 const items = byDate.get(key) ?? [];
                 const isHoliday = holidayDates.has(key);
                 const dayType = dayTypeByDate.get(key);
                 const acalEntries = (source === 'all' || source === 'academic') ? (academicByDate.get(key) ?? []) : [];
-                const acalDetails: string[] = [];
-                for (const entry of acalEntries) {
-                  const detailText = entry.detail || (entry.category && entry.category !== 'General' ? `(${entry.category})` : undefined);
-                  if (detailText && !acalDetails.includes(detailText)) acalDetails.push(detailText);
-                }
-                const nonAcademicMarkers = items.filter(ev => ev.origin !== 'academic');
+                const marks = items.filter(ev => ev.origin !== 'academic');
+                const visibleMarks = marks.length > 0 ? marks : items;
                 return (
-                  <button key={key} type="button" className="calendar-day"
+                  <button key={key} type="button" className="cal-cell"
                     aria-label={'Inspect ' + key + (items.length ? ', ' + items.length + (items.length === 1 ? ' event' : ' events') : '')}
                     title={dayType ? desktopBadgeLabel(dayType, acalEntries) : undefined}
                     aria-current={key === today ? 'date' : undefined} aria-pressed={key === selected}
                     data-outside-month={date.getUTCMonth() + 1 !== month || undefined}
                     data-holiday={isHoliday || undefined}
                     data-day-type={dayType}
-                    aria-controls="calendar-date-details" onClick={() => inspectDate(key, items.length > 0)}>
-                    <span className="calendar-day-top">
-                      <span className="calendar-day-number">{date.getUTCDate()}</span>
-                      {items.length > 0 && <span className="calendar-day-count" aria-hidden="true">{items.length > 9 ? '9+' : items.length}</span>}
+                    aria-controls="cal-date-details" onClick={() => inspectDate(key, items.length > 0)}>
+                    <span className="cal-top">
+                      <span className="cal-num">{date.getUTCDate()}</span>
                     </span>
-                    {dayType && (
-                      <span className="calendar-day-badge" data-day-type={dayType} aria-hidden="true">
-                        <span className="calendar-day-badge-full">{desktopBadgeLabel(dayType, acalEntries)}</span>
-                        <span className="calendar-day-badge-short">{dayBadgeShort[dayType]}</span>
+                    {dayType && dayType !== 'instructional' && (
+                      <span className="cal-type" data-day-type={dayType} aria-hidden="true">
+                        {desktopBadgeLabel(dayType, acalEntries)}
                       </span>
                     )}
-                    {acalDetails.length > 0 && (
-                      <>
-                        <span className="calendar-acal-details" aria-hidden="true">
-                          {acalDetails.map(detailText => (
-                            <span
-                              key={detailText}
-                              title={detailText}
-                              className="calendar-acal-detail"
-                              data-highlight={isHighlightedDetail(detailText) || undefined}
-                            >
-                              {detailText}
-                            </span>
-                          ))}
-                        </span>
-                        <span
-                          className="calendar-acal-detail-mobile"
-                          title={acalDetails.join(', ')}
-                          data-highlight={acalDetails.some(isHighlightedDetail) || undefined}
-                          aria-hidden="true"
-                        >
-                          {compactDetailLabel(acalDetails[0]!)}
-                        </span>
-                      </>
-                    )}
-                    {nonAcademicMarkers.length > 0 && (
-                      <span className="calendar-markers" aria-hidden="true">
-                        {nonAcademicMarkers.slice(0,2).map(event => (
-                          <span className="calendar-marker" key={event.id} title={event.title}
-                            data-past={event.past || undefined} data-academic-type={event.academicType}>
-                            <i style={{background:event.academicType === 'holiday' ? 'var(--bad)' : event.academicType === 'exam' ? 'var(--warn)' : getSourceColor(event.origin)}}/>
-                            <span>{event.title}</span>
+                    {visibleMarks.length > 0 && (
+                      <span className="cal-marks" aria-hidden="true">
+                        {visibleMarks.slice(0, 3).map(event => (
+                          <span className="cal-mark" key={event.id} title={event.title}
+                            data-line={event.origin} data-past={event.past || undefined}>
+                            {event.title}
                           </span>
                         ))}
-                        {nonAcademicMarkers.length > 2 && <span className="calendar-more">{'+' + (nonAcademicMarkers.length - 2)}</span>}
+                        {visibleMarks.length > 3 && <span className="cal-more">{'+' + (visibleMarks.length - 3)}</span>}
                       </span>
                     )}
                   </button>
@@ -544,19 +497,17 @@ export function CalendarScreen({onReconnectVtop}:{onReconnectVtop:()=>void}) {
               })}
             </div>
           </section>
-          <section ref={dateDetails} id="calendar-date-details" className="calendar-selection" tabIndex={-1} aria-label="Selected date">
-            <div className="calendar-selection-header">
-              <CalendarDays size={18} aria-hidden="true"/>
+
+          <section ref={dateDetails} id="cal-date-details" className="section" tabIndex={-1} aria-label="Selected date">
+            <div className="section-head">
               <h2><time dateTime={selected}>{dayLabel.format(asDate(selected))}</time></h2>
-              <span>{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</span>
+              <span className="faint num">{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</span>
             </div>
-            <div key={`${selected}-${source}-${view}`} className="catlas-cal-swap">
-              {selectedEvents.length ? renderEvents(selectedEvents) : <p className="workspace-note">{emptyMessage}</p>}
-            </div>
-            <button className="workspace-text-link calendar-back-to-dates" type="button" onClick={()=>{
-              const date = dateGrid.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-              date?.focus({preventScroll:true});
-              date?.scrollIntoView({block:'center'});
+            {selectedEvents.length ? renderEvents(selectedEvents) : <div className="empty"><p>{emptyMessage}</p></div>}
+            <button className="link small narrow-link justify-self-start" type="button" onClick={() => {
+              const target = dateGrid.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+              target?.focus({preventScroll: true});
+              target?.scrollIntoView({block: 'center'});
             }}>Back to dates</button>
           </section>
         </div>

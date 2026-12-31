@@ -99,7 +99,7 @@ interface AppContextType {
   academicCalendarGroupId: string;
   academicCalendarByGroup: Record<string, AcademicCalendarEntry[]>;
   loadingAcademicGroup: string | null;
-  selectAcademicCalendarGroup: (groupId: string) => Promise<boolean>;
+  selectAcademicCalendarGroup: (groupId: string, quiet?: boolean) => Promise<boolean>;
   health: Record<string, SourceHealth>;
   sourceReports: Record<string, SourceStatusReport>;
   changes: EventFieldChange[];
@@ -584,7 +584,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const selectAcademicCalendarGroup = useCallback(async (groupId: string): Promise<boolean> => {
+  const selectAcademicCalendarGroup = useCallback(async (groupId: string, quiet = false): Promise<boolean> => {
     const clean = groupId.trim();
     if (!clean) return false;
     if (isOffline || loadingAcademicGroup) return false;
@@ -615,7 +615,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data?.error === 'VTOP_AUTH_EXPIRED') {
           void refreshData();
         }
-        setFeedbackMessage({ text: data?.message || 'Could not load that VTOP academic calendar option.', type: 'warning' });
+        if (!quiet) setFeedbackMessage({ text: data?.message || 'Could not load that VTOP academic calendar option.', type: 'warning' });
         return false;
       }
       if (Array.isArray(data.groups) && data.groups.length > 0) setAcademicCalendarGroups(mergeCalendarGroups(data.groups));
@@ -632,7 +632,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     } catch {
       if (epoch !== authEpoch.current) return false;
-      setFeedbackMessage({ text: 'Could not reach VTOP to load that academic calendar.', type: 'warning' });
+      if (!quiet) setFeedbackMessage({ text: 'Could not reach VTOP to load that academic calendar.', type: 'warning' });
       return false;
     } finally {
       if (epoch === authEpoch.current) setLoadingAcademicGroup(null);

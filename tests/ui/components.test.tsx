@@ -3,8 +3,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { SeatingCard } from '../../src/ui/components/SeatingCard.js';
-import { SourceHealthPill } from '../../src/ui/components/SourceHealthPill.js';
-import { ProvenanceBadge, StatusBadge } from '../../src/ui/components/Badge.js';
+import { SourceMark, StatusBadge } from '../../src/ui/components/Badge.js';
 import { DiffViewer } from '../../src/ui/components/DiffViewer.js';
 import { Modal } from '../../src/ui/components/Modal.js';
 import { VtopConnectModal } from '../../src/ui/components/VtopConnectModal.js';
@@ -44,7 +43,7 @@ describe('UI Components Unit Tests', () => {
       expect(screen.getByText('AB3-201')).toBeDefined();
       expect(screen.getByText('3')).toBeDefined();
       expect(screen.getByText('EX-42')).toBeDefined();
-      expect(screen.getByText('Mask')).toBeDefined();
+      expect(screen.getByText('Hide')).toBeDefined();
     });
 
     it('toggles privacy masking when Reveal/Mask button is clicked', () => {
@@ -109,36 +108,10 @@ describe('UI Components Unit Tests', () => {
     });
   });
 
-  describe('SourceHealthPill Component', () => {
-    it('renders Active status for synced source', () => {
-      render(
-        <SourceHealthPill
-          source="vtop"
-          status="active"
-          lastAttempt="17:28 IST"
-        />
-      );
-      expect(screen.getByText('VTOP')).toBeDefined();
-      expect(screen.getByText('Active')).toBeDefined();
-    });
-
-    it('renders Upstream Error status for failed source', () => {
-      render(
-        <SourceHealthPill
-          source="vtop"
-          status="down"
-          lastAttempt="17:30 IST"
-        />
-      );
-      expect(screen.getByText('VTOP')).toBeDefined();
-      expect(screen.getByText('Upstream Error')).toBeDefined();
-    });
-  });
-
   describe('Badge Component', () => {
-    it('renders official provenance badge correctly', () => {
-      render(<ProvenanceBadge provenance="vtop" verified={true} />);
-      expect(screen.getByText('VTOP Official')).toBeDefined();
+    it('names the portal beside its colour', () => {
+      render(<SourceMark source="vtop" />);
+      expect(screen.getByText('VTOP')).toBeDefined();
     });
 
     it('renders status badge correctly', () => {
@@ -276,14 +249,12 @@ describe('UI Components Unit Tests', () => {
       const view = render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(screen.getByRole('heading', { name: 'Sign in to VTOP again' })).toBeDefined();
-      expect(screen.getByText('VTOP sign-in')).toBeDefined();
-      expect(screen.getByText('VTOP ends sessions after a while. Enter your password and the CAPTCHA to get new updates.')).toBeDefined();
+      expect(screen.getByText('VTOP ends sessions after a while. Your saved exams and coursework are still here.')).toBeDefined();
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
 
       appState.mockApp.currentUser = { studentId: '21BCE1000', vtopConnected: false };
       view.rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
       expect(screen.getByRole('heading', { name: 'Sign in with VTOP' })).toBeDefined();
-      expect(screen.getByText('VTOP sign-in')).toBeDefined();
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
     });
 
@@ -311,7 +282,6 @@ describe('UI Components Unit Tests', () => {
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(fetchVtopCaptcha).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('checkbox',{name:/automatically retry/i})).toBeNull();
-      expect(screen.getByText(/CATlas loads a fresh CAPTCHA/)).toBeDefined();
 
       fireEvent.change(screen.getByLabelText('VTOP username'), { target: { value: '21BCE1000' } });
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret-pass' } });
@@ -420,13 +390,13 @@ describe('UI Components Unit Tests', () => {
       };
 
       const { rerender } = render(<SyncButton onReconnectVtop={vi.fn()} />);
-      const spinningIcon = screen.getByRole('button').querySelector('svg');
-      expect(spinningIcon?.classList.contains('motion-safe:animate-spin')).toBe(true);
+      const spinningIcon = screen.getByRole('button', { name: /Sync(?:ing…)?$/ }).querySelector('svg');
+      expect(spinningIcon?.classList.contains('spin')).toBe(true);
 
       appState.mockApp = { ...appState.mockApp, syncInProgress: false };
       rerender(<SyncButton onReconnectVtop={vi.fn()} />);
-      const idleIcon = screen.getByRole('button').querySelector('svg');
-      expect(idleIcon?.classList.contains('motion-safe:animate-spin')).toBe(false);
+      const idleIcon = screen.getByRole('button', { name: /Sync(?:ing…)?$/ }).querySelector('svg');
+      expect(idleIcon?.classList.contains('spin')).toBe(false);
     });
   });
 });

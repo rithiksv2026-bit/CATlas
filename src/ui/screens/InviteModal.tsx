@@ -1,5 +1,7 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useId, useState} from 'react';
+import {ArrowLeft} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
+import {Go} from '../components/Go.js';
 import {Button} from '../components/Button.js';
 
 export function InviteModal() {
@@ -8,6 +10,7 @@ export function InviteModal() {
   const url = room && new URL('/rooms?join=' + encodeURIComponent(room.inviteToken), window.location.origin).href;
   const [qr, setQr] = useState('');
   const [status, setStatus] = useState('');
+  const linkId = useId();
 
   useEffect(() => {
     setQr('');
@@ -20,26 +23,41 @@ export function InviteModal() {
     return () => { active = false; };
   }, [url]);
 
-  if (!room || !url) return <section className="workspace-panel space-y-3">
-    <h1>Class invite</h1>
-    <p className="workspace-note" role={classroomsLoading ? 'status' : undefined}>
-      {classroomsLoading ? 'Loading class invite…' : 'Open a class group to share its invite.'}
-    </p>
-    <Button onClick={() => navigateTo('rooms')}>Back to Classrooms</Button>
-  </section>;
+  if (!room || !url) return <div className="page">
+    <div className="empty">
+      <h1>Class invite</h1>
+      <p role={classroomsLoading ? 'status' : undefined}>
+        {classroomsLoading ? 'Loading class invite…' : 'Open a class group to share its invite.'}
+      </p>
+      <Button onClick={() => navigateTo('rooms')}>Back to Classrooms</Button>
+    </div>
+  </div>;
 
-  return <section className="workspace-panel space-y-4 max-w-xl">
-    <button type="button" className="workspace-text-link" onClick={() => navigateTo('room-detail', {roomId: room.id})}>{room.name}</button>
-    <h1>Share class invite</h1>
-    <p className="workspace-note">Classmates can scan the QR code or open the link, then sign in to join {room.name}.</p>
-    {qr
-      ? <img width={240} height={240} src={qr} alt={'QR code to join ' + room.name} className="rounded-lg"/>
-      : !status && <div className="catlas-skeleton rounded-lg" style={{width: 240, height: 240}} aria-hidden="true"/>}
-    <label className="planner-field">Invite link<input value={url} readOnly onFocus={event => event.target.select()}/></label>
-    <Button onClick={async () => {
-      try { await navigator.clipboard.writeText(url); setStatus('Invite link copied.'); }
-      catch { setStatus('Select and copy the invite link above.'); }
-    }}>Copy link</Button>
-    {status && <p className="workspace-note" role="status">{status}</p>}
-  </section>;
+  return <div className="page" style={{maxWidth: 640, marginInline: 0}}>
+    <Go className="link justify-self-start" to="room-detail" params={{roomId: room.id}}>
+      <ArrowLeft size={16} aria-hidden="true"/>{room.name}
+    </Go>
+    <header className="page-head">
+      <div>
+        <h1>Share class invite</h1>
+        <p>Classmates can scan the QR code or open the link, then sign in to join {room.name}.</p>
+      </div>
+    </header>
+    <section className="panel">
+      {qr
+        ? <img width={240} height={240} src={qr} alt={'QR code to join ' + room.name} className="rounded-lg"/>
+        : !status && <div className="skeleton rounded-lg" style={{width: 240, height: 240}} aria-hidden="true"/>}
+      <div className="field">
+        <label htmlFor={linkId}>Invite link</label>
+        <input id={linkId} className="input" value={url} readOnly onFocus={event => event.target.select()}/>
+      </div>
+      <div className="actions">
+        <Button onClick={async () => {
+          try { await navigator.clipboard.writeText(url); setStatus('Invite link copied.'); }
+          catch { setStatus('Select and copy the invite link above.'); }
+        }}>Copy link</Button>
+      </div>
+      {status && <p className="notice small" role="status">{status}</p>}
+    </section>
+  </div>;
 }

@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useId, useState} from 'react';
 import {Button} from './Button.js';
 import {Modal} from './Modal.js';
 
@@ -9,6 +9,7 @@ export function LinkPhoneModal({open, initialCode, replacing, onClose, onLinked}
   const [code, setCode] = useState(initialCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const codeId = useId();
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -23,13 +24,14 @@ export function LinkPhoneModal({open, initialCode, replacing, onClose, onLinked}
     finally { setBusy(false); }
   };
   return <Modal isOpen={open} onClose={onClose} closeDisabled={busy} title="Open your schedule here" maxWidth="sm">
-    <form className="space-y-4" onSubmit={submit}>
-      <p className="workspace-note">On your laptop, open Sources in CATlas and choose Show phone code. {replacing && 'This replaces the schedule that is open on this device now.'}</p>
-      <label className="planner-field">Code
-        <input value={code} onChange={event => setCode(event.target.value)} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={14} placeholder="XXXXX-XXXXX" required/>
-      </label>
-      {error && <p role="alert" className="connect-error">{error}</p>}
-      <Button type="submit" isLoading={busy} disabled={busy || !code.trim()}>Open schedule</Button>
+    <form className="grid gap-4" onSubmit={submit}>
+      <p className="small muted">On your laptop, open Sources in CATlas and choose Show phone code. {replacing && 'This replaces the schedule that is open on this device now.'}</p>
+      <div className="field">
+        <label htmlFor={codeId}>Code</label>
+        <input id={codeId} className="input" value={code} onChange={event => setCode(event.target.value)} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={14} placeholder="XXXXX-XXXXX" required/>
+      </div>
+      {error && <p role="alert" className="field-error">{error}</p>}
+      <Button type="submit" className="justify-self-start" isLoading={busy} disabled={busy || !code.trim()}>Open schedule</Button>
     </form>
   </Modal>;
 }

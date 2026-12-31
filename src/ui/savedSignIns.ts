@@ -8,11 +8,11 @@ export const signIns = () => shared ??= new CredentialVault(indexedDbStorage(), 
 
 type OtherPortal = 'lms' | 'vitol';
 /** Signs in to LMS or VITOL through the CATlas server, which keeps the portal session and not the password. */
-export async function connectPortal(portal: OtherPortal, login: PortalLogin, workspace: boolean, sync = true): Promise<{ok: boolean; message?: string}> {
+export async function connectPortal(portal: OtherPortal, login: PortalLogin, workspace: boolean, sync = true): Promise<{ok: boolean; refused?: boolean; message?: string}> {
   const response = await fetch(`/api/sources/${portal}/connect`, {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json'}, signal: AbortSignal.timeout(45_000),
     body: JSON.stringify({...(workspace ? {username: login.username} : {}), password: login.password, ...(portal === 'vitol' ? {site: login.host?.split('.')[0] ?? 'vitolcc'} : {}), ...(sync ? {} : {sync: false})})}).catch(() => null);
-  const data = await response?.json().catch(() => null) as {success?: boolean; message?: string} | null | undefined;
-  return {ok: !!response?.ok && data?.success === true, message: data?.message};
+  const data = await response?.json().catch(() => null) as {success?: boolean; error?: string; message?: string} | null | undefined;
+  return {ok: !!response?.ok && data?.success === true, refused: data?.error === 'AUTH_EXPIRED', message: data?.message};
 }
 
 // A sign-in that a portal refused is not sent again until it changes or the page is reopened.
@@ -23,7 +23,7 @@ export async function reconnectSaved(portals: OtherPortal[], workspace: boolean)
     const login = await signIns().read(portal).catch(() => undefined);
     const attempt = login && `${portal} ${login.username} ${login.password}`;
     if (!login || !attempt || refused.has(attempt)) continue;
-    if (!(await connectPortal(portal, login, workspace, false)).ok) refused.add(attempt);
+    if ((await connectPortal(portal, login, workspace, false)).refused) refused.add(attempt);
   }
 }
 

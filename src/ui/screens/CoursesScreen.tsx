@@ -8,6 +8,7 @@ import {StopList} from '../components/StopList.js';
 import {WeekTimetable} from '../components/WeekTimetable.js';
 import {useApp} from '../context/AppContext.js';
 import {buildCourses, clock, isPastExam, teacherName, type Course} from '../courses.js';
+import {safeHref} from '../format.js';
 import {dayName, upcomingStops} from '../timeline.js';
 import {ExamTable} from './ExamsScreen.js';
 
@@ -63,7 +64,7 @@ function Rule({rule, undo, disabled}: {rule: {id: string; title: string; teacher
 const MATCHED = {teacher: 'Same teacher as on VTOP', term: 'Same course and term, no teacher named on VITOL', learned: 'You confirmed it'} as const;
 
 export function CourseDetailScreen() {
-  const {selectedCourseCode, isLoading, courseRules = [], undoCourseRule, isOffline} = useApp();
+  const {selectedCourseCode, isLoading, courseRules = [], undoCourseRule, isOffline, sourceReports} = useApp();
   const course = useCourses().find(item => item.code === selectedCourseCode);
   const back = <Go className="link justify-self-start" to="courses"><ArrowLeft size={16} aria-hidden="true"/>All courses</Go>;
   if (!course) return <div className="page">{back}<h1>{isLoading ? 'Loading course…' : 'This course is not on your timetable'}</h1></div>;
@@ -72,9 +73,15 @@ export function CourseDetailScreen() {
     const portal = portalCourseOf(event);
     return portal ? [[portal.key, {event, portal, rule: ruleFor(portal, courseRules)}] as const] : [];
   })).values()];
+  const pages = (['lms', 'vitol'] as const).flatMap(source => {
+    const href = safeHref(sourceReports[source]?.matchedCourses?.find(match => match.courseCode === course.code)?.url);
+    return href ? [{source, href}] : [];
+  });
   return <div className="page">
     {back}
-    <header><h1>{course.title}</h1><p className="lead-sub">{course.code}{course.teachers.length ? `, taught by ${course.teachers.join(' and ')}` : ''}</p></header>
+    <header className="page-head"><div><h1>{course.title}</h1><p className="lead-sub">{course.code}{course.teachers.length ? `, taught by ${course.teachers.join(' and ')}` : ''}</p></div>
+      {pages.length > 0 && <div className="actions">{pages.map(({source, href}) => <a key={source} className="btn" data-variant="outline" data-size="sm" href={href} target="_blank" rel="noopener noreferrer">Open in {source.toUpperCase()}</a>)}</div>}
+    </header>
     <div className="split">
       <div className="stack">
         <section className="section" aria-labelledby="course-exams"><h2 id="course-exams">Exams</h2>

@@ -97,7 +97,7 @@ describe('Academic event data integrity',()=>{
   it('formats new assignment alerts in IST even across midnight',()=>{
     const {repo,detector}=setup();
     detector.processEvent(EventNormalizer.normalizeAssignment(raw,'OWNER','2026-12-01T00:00:00Z'));
-    expect(JSON.stringify(repo.snapshot().notifications)).toContain('2026-12-04 01:30');
+    expect(JSON.stringify(repo.snapshot().notifications)).toMatch(/due Fri, 4 Dec at 1:30.am/);
   });
 });
 

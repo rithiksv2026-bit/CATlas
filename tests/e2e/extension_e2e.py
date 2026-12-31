@@ -48,7 +48,7 @@ try:
         ext_id = worker.url.split('/')[2]
         portals = lambda: worker.evaluate('chrome.storage.local.get("portals").then(x=>x.portals||{})')
         site = ctx.new_page()
-        site.goto(SITE + '/?skipIntro=true')
+        site.goto(SITE + '/')
         ok('the site can see that the extension is installed', bool(site.evaluate('document.documentElement.dataset.catlasConnect')))
 
         # A brand-new student with no VTOP sign-in at all.
@@ -105,7 +105,7 @@ try:
         wait_for(lambda: all(portals()[s]['syncedAt'] > 1 and portals()[s]['state'] == 'synced' for s in ['lms', 'vitol']), 90, 'timed refresh')
         ok('LMS and VITOL refresh on a timer without opening a tab', not opened, str(opened))
 
-        popup = ctx.new_page(); popup.set_viewport_size({'width': 320, 'height': 420}); popup.goto(f'chrome-extension://{ext_id}/popup.html')
+        popup = ctx.new_page(); popup.set_viewport_size({'width': 340, 'height': 520}); popup.goto(f'chrome-extension://{ext_id}/popup.html')
         popup.wait_for_selector('#portals li')
         ok('the popup shows all three portals', popup.locator('#portals li').count() == 3)
         if shots: popup.screenshot(path=str(shots/'popup.png'))
@@ -157,18 +157,18 @@ try:
         # Open the same workspace on a phone.
         phone_code = site.evaluate("fetch('/api/v1/companion/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:'{\"kind\":\"phone\"}'}).then(r=>r.json())")['code']
         phone = p.chromium.launch(executable_path=chrome, args=['--headless=new', '--no-proxy-server'], headless=False).new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2).new_page()
-        phone.goto(SITE + '/?skipIntro=true')
+        phone.goto(SITE + '/')
         link = "code=>fetch('/api/v1/companion/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})}).then(r=>r.status)"
         ok('a phone opens the same workspace with a code', phone.evaluate(link, phone_code) == 200)
         ok('the phone sees the same events', len(phone.evaluate("fetch('/api/v1/workspace').then(r=>r.json())")['events']) == len(data['events']))
         # A student with only a phone: sign in to VTOP (reCAPTCHA form) in the phone browser, then tap the bookmark.
         solo = p.chromium.launch(executable_path=chrome, headless=False, args=['--headless=new', f'--host-resolver-rules={rules}', '--ignore-certificate-errors', '--no-proxy-server', '--disable-features=BlockInsecurePrivateNetworkRequests,LocalNetworkAccessChecks'])
         own = solo.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2)
-        home = own.new_page(); home.goto(SITE + '/?skipIntro=true')
-        home.evaluate("fetch('/api/v1/workspaces',{method:'POST'})"); home.wait_for_timeout(300); home.goto(SITE + '/sources?skipIntro=true')
+        home = own.new_page(); home.goto(SITE + '/')
+        home.evaluate("fetch('/api/v1/workspaces',{method:'POST'})"); home.wait_for_timeout(300); home.goto(SITE + '/sources')
         home.click('text=Make my bookmark'); address = home.input_value('.connect-address input')
         ok('the bookmark steps fit a phone screen', home.evaluate('document.documentElement.scrollWidth<=innerWidth'))
-        if shots: home.locator('.connect-panel').screenshot(path=str(shots/'phone-bookmark.png'))
+        if shots: home.locator('main').screenshot(path=str(shots/'phone-bookmark.png'))
         portal = own.new_page(); portal.goto('https://vtopcc.vit.ac.in/vtop/login')
         tap = lambda: portal.evaluate('code=>{(0,eval)(code)}', address.removeprefix('javascript:'))
         tap(); portal.wait_for_selector('text=Sign in to VTOP on this page first')
@@ -184,14 +184,14 @@ try:
 
         ok('a used code does not work again', phone.evaluate(link, phone_code) == 410)
         for route in ['dashboard', 'sources', 'calendar', 'settings']:
-            phone.goto(f'{SITE}/{route}?skipIntro=true'); phone.wait_for_timeout(500)
+            phone.goto(f'{SITE}/{route}'); phone.wait_for_timeout(500)
             ok(f'{route} fits a phone screen', phone.evaluate('document.documentElement.scrollWidth<=innerWidth'), str(phone.evaluate('[document.documentElement.scrollWidth,innerWidth]')))
         if shots:
             for name, page in [('desktop', site), ('phone', phone)]:
                 for route in ['dashboard', 'sources', 'exams', 'calendar', 'assignments']:
-                    page.goto(f'{SITE}/{route}?skipIntro=true&theme=light'); page.wait_for_timeout(900)
+                    page.goto(f'{SITE}/{route}?theme=light'); page.wait_for_timeout(900)
                     page.screenshot(path=str(shots/f'{name}-{route}.png'), full_page=True)
-                page.goto(f'{SITE}/dashboard?skipIntro=true&theme=dark'); page.wait_for_timeout(900)
+                page.goto(f'{SITE}/dashboard?theme=dark'); page.wait_for_timeout(900)
                 page.screenshot(path=str(shots/f'{name}-dashboard-dark.png'), full_page=True)
 
         devices = site.evaluate("fetch('/api/v1/companion/devices').then(r=>r.json())")['devices']

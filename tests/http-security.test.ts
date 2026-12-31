@@ -327,6 +327,10 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     expect(body.health).toBeDefined();
     expect(Array.isArray(body.events)).toBe(true);
     expect(auth).toHaveBeenCalledWith({username:'STUDENT_A',password:'custom-password',host:'lms.vit.ac.in'});
-    expect(sync).toHaveBeenCalled();
+    expect(sync).toHaveBeenCalledOnce();
+    // The page signs in with a saved password right before its own sync, so this must not start a second one.
+    const quiet=await request('/api/sources/lms/connect','token-a',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"password":"custom-password","sync":false}'});
+    expect(await quiet.json()).toEqual({success:true,message:'LMS sign-in verified.'});
+    expect(sync).toHaveBeenCalledOnce();
   });
 });

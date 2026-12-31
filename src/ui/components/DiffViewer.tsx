@@ -1,5 +1,4 @@
 import React from 'react';
-import './ui.css';
 
 export interface FieldChange {
   fieldName: string;
@@ -21,29 +20,29 @@ const formatTime = (iso: string) => {
     : d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 };
 
-export function DiffViewer({ changes, title, compact }: { changes: FieldChange[]; title?: string; compact?: boolean }) {
+export function DiffViewer({ changes, title }: { changes: FieldChange[]; title?: string; compact?: boolean }) {
   if (!changes.length) {
-    return <p className="vx-diff__empty">No changes detected since the last sync.</p>;
+    return <p className="muted small">No changes detected since the last sync.</p>;
   }
   return (
-    <div className="space-y-2">
-      {title && <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--vx-muted)] font-mono">{title}</h4>}
-      <ul className="vx-diff" aria-label="Detected changes">
+    <div className="grid gap-2">
+      {title && <h3>{title}</h3>}
+      <ul className="changes" aria-label="Detected changes">
         {changes.map((c, i) => (
-          <li className="vx-diff__row" key={`${c.fieldName}-${c.detectedAt || i}`}>
-            <span className="vx-diff__field">{humanize(c.fieldName)}</span>
-            <span className="vx-diff__values">
-              <del className="vx-diff__old">{c.previousValue}</del>
-              <svg className="vx-diff__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-label="changed to" role="img">
-                <path d="M5 12h14M13 6l6 6-6 6" />
-              </svg>
-              <ins className="vx-diff__new">{c.newValue}</ins>
-            </span>
-            {c.detectedAt && (
-              <time className="vx-diff__time" dateTime={c.detectedAt}>
-                Detected {formatTime(c.detectedAt)}
-              </time>
-            )}
+          <li className="change" key={`${c.fieldName}-${c.detectedAt || i}`}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="small font-semibold">{humanize(c.fieldName)}</span>
+              {c.detectedAt && (
+                <time className="faint" dateTime={c.detectedAt}>
+                  Detected {formatTime(c.detectedAt)}
+                </time>
+              )}
+            </div>
+            <div className="flex flex-wrap items-baseline gap-2 small num">
+              <del className="change-old">{c.previousValue}</del>
+              <span className="sr-only">changed to</span>
+              <ins className="change-new no-underline">{c.newValue}</ins>
+            </div>
           </li>
         ))}
       </ul>

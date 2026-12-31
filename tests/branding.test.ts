@@ -3,12 +3,12 @@ import {readFileSync} from 'node:fs';
 import {inflateSync} from 'node:zlib';
 const read=(p:string)=>readFileSync(p,'utf8');
 describe('CATlas branding assets',()=>{
-  it('uses one current icon across the manifest, header, intro and notifications',()=>{
+  it('uses one current icon across the manifest, header and notifications',()=>{
     const m=JSON.parse(read('pwa/manifest.webmanifest'));
     expect(m.id).toBe('/');
     expect(m.icons.map((i:{src:string})=>i.src)).toEqual(['/icons/catlas-atlas-192.png','/icons/catlas-atlas-512.png']);
     expect(read('index.html')).toContain('/icons/catlas-atlas.svg');
-    for(const p of ['src/ui/App.tsx','src/ui/screens/LandingScreen.tsx','pwa/catlas-intro.html'])expect(read(p)).toContain('/icons/catlas-atlas-192.png');
+    expect(read('src/ui/App.tsx')).toContain('/icons/catlas-atlas-192.png');
     expect(read('scripts/offline-worker.js')).toContain('/icons/catlas-atlas-192.png');
     expect(read('pwa/icons/catlas.svg')).toBe(read('pwa/icons/catlas-atlas.svg'));
   });
@@ -22,16 +22,9 @@ describe('CATlas branding assets',()=>{
       for(const alias of ['catlas','catalystcc'])expect(readFileSync('pwa/icons/'+alias+'-'+size+'.png').equals(p)).toBe(true);
     }
   });
-  it('uses an original drawn intro that posts completion, with no inline script or outside file',()=>{
-    const intro=read('pwa/catlas-intro.html');
-    expect(intro).toContain('<svg');
-    expect(intro).toContain('<script src="/catlas-intro.js"></script>');
-    expect(intro).not.toMatch(/https?:|\.gif/);
-    expect(read('pwa/catlas-intro.js')).toContain('catlas-intro-complete');
-  });
-  it('starts on the brand colour and loads nothing from another site',()=>{
+  it('starts in the system theme without a splash and loads nothing from another site',()=>{
     const html=read('index.html');
-    expect(html).toContain('background:#12282d');
+    expect(html).toContain('prefers-color-scheme:dark');
     expect(html).not.toMatch(/https?:/);
     expect(html).toContain('<div id="root"></div>');
   });
@@ -46,8 +39,7 @@ describe('Classroom guide and workspace layout',()=>{
     expect(b.subarray(0,3)).toEqual(Buffer.from([0xff,0xd8,0xff]));
   });
   it('keeps classroom actions and shared workspace responsive',()=>{
-    expect(read('src/ui/workspace.css')).toContain('.classroom-tips-portrait');
-    expect(read('src/ui/catlas.css')).toContain('.workspace-footer:empty');
+    expect(read('src/ui/styles.css')).toContain('.classroom-tips-portrait');
     expect(read('src/ui/App.tsx')).toContain("page==='settings' && isAuthenticated");
   });
 });
