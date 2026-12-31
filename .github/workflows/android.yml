@@ -1,0 +1,12 @@
+name: Android app
+on:
+  push:
+    branches: [android-app]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          ls -l /dev/kvm; echo "::notice title=probe::kvm $(test -e /dev/kvm && echo yes) sdk $ANDROID_HOME"
