@@ -15,15 +15,15 @@ const dateText = (day?: string, options: Intl.DateTimeFormatOptions = {weekday: 
   day ? new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {...options, timeZone: 'Asia/Kolkata'}) : 'Date not published';
 const bySchedule = (a: CanonicalEvent, b: CanonicalEvent) => `${a.startsOn} ${a.startsAt || ''}`.localeCompare(`${b.startsOn} ${b.startsAt || ''}`);
 
-export function ExamTable({exams, past = false}: {exams: CanonicalEvent[]; past?: boolean}) {
+export function ExamTable({exams, past = false, oneCourse = false}: {exams: CanonicalEvent[]; past?: boolean; /** On a course page every row has the same course, so each row names its exam. */ oneCourse?: boolean}) {
   return <table className="table exams">
-    <thead><tr><th scope="col">Date</th><th scope="col">Course</th><th scope="col">Room and seat</th><th scope="col">{past ? 'Status' : 'Revision'}</th></tr></thead>
+    <thead><tr><th scope="col">Date</th><th scope="col">{oneCourse ? 'Exam' : 'Course'}</th><th scope="col">Room and seat</th><th scope="col">{past ? 'Status' : 'Revision'}</th></tr></thead>
     <tbody>{exams.map(exam => {
       const timing = getExamTiming(exam);
       return <tr key={exam.id} data-event-id={exam.id}>
         <td className="num"><strong className="font-semibold">{dateText(exam.startsOn)}</strong>
           <p className="small muted">{exam.startsAt ? `${clock(exam.startsAt)}${exam.endsAt ? ` to ${clock(exam.endsAt)}` : ''}` : 'Time not published'}</p></td>
-        <td><Go className="row-title" to="exam-detail" params={{eventId: exam.id}}>{exam.courseTitle || exam.title}</Go>
+        <td><Go className="row-title" to="exam-detail" params={{eventId: exam.id}}>{oneCourse ? examName(exam) : exam.courseTitle || exam.title}</Go>
           <p className="small muted">{exam.courseCode}{!past && exam.startsOn ? `, ${daysAway(exam.startsOn).toLowerCase()}` : ''}</p></td>
         <td>{exam.venue ? <>{exam.venue}<p className="small muted">{exam.seatNo ? `Seat ${exam.seatNo}` : 'Seat not published'}</p></> : <span className="muted">Not published</span>}</td>
         <td>{exam.status === 'cancelled' ? <StatusBadge status="cancelled"/> : past ? <StatusBadge status="completed"/> : <div className="grid gap-1.5" style={{minWidth: 110}}>

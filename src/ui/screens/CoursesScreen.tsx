@@ -85,7 +85,7 @@ export function CourseDetailScreen() {
     <div className="split">
       <div className="stack">
         <section className="section" aria-labelledby="course-exams"><h2 id="course-exams">Exams</h2>
-          {exams.length ? <ExamTable exams={exams}/> : <p className="muted">VTOP has not published an upcoming exam for this course.</p>}</section>
+          {exams.length ? <ExamTable exams={exams} oneCourse/> : <p className="muted">VTOP has not published an upcoming exam for this course.</p>}</section>
         <section className="section" aria-labelledby="course-work"><h2 id="course-work">Deadlines</h2>
           {stops.length ? <StopList stops={stops}/> : <p className="muted">Nothing is due for this course.</p>}</section>
       </div>

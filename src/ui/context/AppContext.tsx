@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {pagePath, readPageRoute, type RouteParams} from '../../pageRoute.js';
-import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, saveOfflineClassrooms, saveOfflineSchedule} from '../offlineSchedule.js';
+import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, updateOfflineSchedule, saveOfflineSchedule} from '../offlineSchedule.js';
 import {currentExamSubscription} from '../components/ExamPushSettings.js';
 import { 
   AcademicCalendarEntry,
@@ -116,7 +116,8 @@ interface AppContextType {
   dailySync: DailySyncPreference;
   setDailySync: (enabled:boolean)=>Promise<void>;
   markNotificationRead: (id: string) => void;
-  disconnectSource: (source:'vtop'|'lms'|'vitol')=>Promise<void>;
+  /** Resolves to true once the server has forgotten the connection. */
+  disconnectSource: (source:'vtop'|'lms'|'vitol')=>Promise<boolean>;
   markAllNotificationsRead: () => Promise<void>;
   plannerAlertsEnabled: boolean;
   setPlannerAlerts: (enabled:boolean) => Promise<void>;
@@ -208,7 +209,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const studyPlansRef = useRef<StudyPlan[]>([]);
   const putStudyPlans = useCallback((plans: StudyPlan[]) => { studyPlansRef.current = plans; setStudyPlans(plans); }, []);
   // One queue per exam: each save must carry the revision that the one before it returned.
-  const planSaves = useRef(new Map<string, Promise<void>>());
+  /** Study list changes that the server has not confirmed, with the list it last confirmed. */
+  const planEdits = useRef(new Map<string, {saved?: StudyPlan; waiting: Array<(tasks: StudyTask[]) => StudyTask[]>}>());
+  const workspaceOwner = useRef<string | undefined>(undefined);
+  const extensionLinked = useRef<boolean | undefined>(undefined);
 
   const [themeChoice, setThemeChoiceState] = useState<ThemeChoice>(() => {
     const asked = new URLSearchParams(window.location.search).get('theme');
@@ -282,7 +286,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOfflineSavedAt(null);
     setCurrentUser(null); setIsAuthenticated(false);
     setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); calendarGroupChosen.current = false; setAcademicCalendarGroupId('ALL'); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
-    setTimetable(undefined); setReview([]); setCourseRules([]); putStudyPlans([]); planSaves.current.clear();
+    setTimetable(undefined); setReview([]); setCourseRules([]); putStudyPlans([]); planEdits.current.clear();
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
     syncLock.current=false; setSyncInProgress(false);
@@ -320,6 +324,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       window.clearTimeout(retryTimer.current);
       retryAttempt.current = 0;
+      if (workspaceOwner.current !== data.user.studentId) {
+        // A code can open another workspace in this page. These are loaded apart from this response.
+        if (workspaceOwner.current) { setRooms([]); setPersonalEvents([]); planEdits.current.clear(); }
+        workspaceOwner.current = data.user.studentId;
+      }
       setCurrentUser(data.user);
       setIsAuthenticated(true);
       setIsOffline(false);
@@ -331,8 +340,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setReview(Array.isArray(data.review) ? data.review : []);
       setCourseRules(Array.isArray(data.courseRules) ? data.courseRules : []);
       // A list that is still being saved on this page is newer than this response.
-      const saving = studyPlansRef.current.filter(plan => planSaves.current.has(plan.examId));
-      putStudyPlans([...(Array.isArray(data.studyPlans) ? data.studyPlans as StudyPlan[] : []).filter(plan => !planSaves.current.has(plan.examId)), ...saving]);
+      const saving = studyPlansRef.current.filter(plan => planEdits.current.has(plan.examId));
+      putStudyPlans([...(Array.isArray(data.studyPlans) ? data.studyPlans as StudyPlan[] : []).filter(plan => !planEdits.current.has(plan.examId)), ...saving]);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : undefined));
       applySavedCalendarGroup(data.academicCalendarGroupId);
@@ -387,6 +396,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let timer: number | undefined;
     const stop = listenToConnect(({status}) => {
       if (!status) return;
+      extensionLinked.current = status.linked;
       const first = seen.size === 0;
       let changed = false;
       for (const [source, portal] of Object.entries(status.portals)) {
@@ -508,7 +518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!navigator.onLine || syncLock.current || syncJobRef.current) return;
     // Portals that were read by the extension are refreshed by it, in this browser.
     const wanted = source === 'all' ? Object.values(sourceReports) : [sourceReports[source]];
-    if (!semesterId && connectInstalled() && wanted.some(report => report?.connectionMethod === 'companion')) {
+    if (!semesterId && connectInstalled() && (extensionLinked.current ?? wanted.some(report => report?.connectionMethod === 'companion'))) {
       requestConnectSync();
       setFeedbackMessage({ text: 'CATlas Connect is reading your portals. If a VTOP tab opens, type the CAPTCHA there.', type: 'info' });
       return;
@@ -643,17 +653,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const epoch=authEpoch.current;
     try{
       const res=await fetch('/api/sources/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source})});
-      if(epoch!==authEpoch.current)return;
-      if(res.ok)await refreshData();
-      else{
-        const data=await res.json().catch(()=>null);
-        if(epoch!==authEpoch.current)return;
-        setFeedbackMessage({text:data?.message||'Could not disconnect this source. Try again.',type:'warning'});
-      }
+      if(epoch!==authEpoch.current)return false;
+      if(res.ok){await refreshData();return true;}
+      const data=await res.json().catch(()=>null);
+      if(epoch!==authEpoch.current)return false;
+      setFeedbackMessage({text:data?.message||'Could not disconnect this source. Try again.',type:'warning'});
     }catch{
-      if(epoch!==authEpoch.current)return;
+      if(epoch!==authEpoch.current)return false;
       setFeedbackMessage({text:'Could not disconnect this source. Try again.',type:'warning'});
     }
+    return false;
   };
 
   useEffect(() => {
@@ -786,29 +795,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const undoCourseRule = (id: string) => changeCourses(() => fetch('/api/v1/course-rules/' + encodeURIComponent(id), {method: 'DELETE'}));
 
   const changeStudyPlan = (examId: string, start: StudyTask[], change: (tasks: StudyTask[]) => StudyTask[]) => {
+    const edits = planEdits.current, others = () => studyPlansRef.current.filter(plan => plan.examId !== examId);
+    const stored = studyPlansRef.current.find(plan => plan.examId === examId);
     const latest = () => studyPlansRef.current.find(plan => plan.examId === examId) ?? {examId, rev: 0, tasks: start};
-    const show = (plan: StudyPlan) => putStudyPlans([...studyPlansRef.current.filter(item => item.examId !== examId), plan]);
-    const epoch = authEpoch.current, before = latest();
-    show({...before, tasks: change(before.tasks)});
-    const send = async (retry: boolean): Promise<void> => {
-      const {rev, tasks} = latest();
-      const response = await fetch('/api/v1/study-plans/' + encodeURIComponent(examId), {
-        method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rev, tasks}), signal: AbortSignal.timeout(15000),
-      });
-      const data = await response.json().catch(() => null);
-      if (epoch !== authEpoch.current) return;
-      if (response.status === 409 && data?.plan && retry) {
-        // Another device saved first. Put this one change on top of its list.
-        show({...data.plan, tasks: change(data.plan.tasks)});
-        return send(false);
-      }
-      if (!response.ok || !data?.plan) throw new Error(data?.message);
-      show({...latest(), rev: data.plan.rev});
-    };
-    const saving: Promise<void> = (planSaves.current.get(examId) ?? Promise.resolve()).then(() => epoch === authEpoch.current ? send(true) : undefined).catch(() => {
-      if (epoch === authEpoch.current) setFeedbackMessage({text: 'Your study list was not saved. Check your connection and change it again.', type: 'error'});
-    }).finally(() => { if (planSaves.current.get(examId) === saving) planSaves.current.delete(examId); });
-    planSaves.current.set(examId, saving);
+    const show = (plan: StudyPlan) => putStudyPlans([...others(), plan]);
+    const running = edits.get(examId), edit = running ?? {saved: stored, waiting: []};
+    edits.set(examId, edit);
+    edit.waiting.push(change);
+    show({...latest(), tasks: change(latest().tasks)});
+    if (running) return; // The save in progress sends this change next.
+    // Another student may have signed in since the request was sent.
+    const replaced = () => edits.get(examId) !== edit;
+    void (async () => {
+      try {
+        let conflicts = 0;
+        while (edit.waiting.length) {
+          const {rev, tasks} = latest(), sent = edit.waiting.length;
+          const response = await fetch('/api/v1/study-plans/' + encodeURIComponent(examId), {
+            method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rev, tasks}), signal: AbortSignal.timeout(15000),
+          });
+          const data = await response.json().catch(() => null);
+          if (replaced()) return;
+          if (response.status === 409 && data?.plan && conflicts++ < 3) {
+            // Another device saved first. Put every unsaved change on top of its list.
+            edit.saved = data.plan;
+            show({...data.plan, tasks: edit.waiting.reduce((list, next) => next(list), data.plan.tasks as StudyTask[])});
+            continue;
+          }
+          if (!response.ok || !data?.plan) throw new Error(data?.message);
+          conflicts = 0;
+          edit.waiting.splice(0, sent);
+          edit.saved = data.plan;
+          show({...latest(), rev: data.plan.rev});
+        }
+        updateOfflineSchedule({studyPlans: studyPlansRef.current});
+      } catch {
+        if (replaced()) return;
+        // Show what is really saved, so an unsaved tick is not mistaken for a saved one.
+        putStudyPlans(edit.saved ? [...others(), edit.saved] : others());
+        setFeedbackMessage({text: 'Your study list was not saved. Check your connection and change it again.', type: 'error'});
+      } finally { if (!replaced()) edits.delete(examId); }
+    })();
   };
 
   const logout = async () => {
@@ -930,6 +957,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const sameAccount=currentUser?.studentId===authedId;
         if (!sameAccount) {
           setRooms([]);setPersonalEvents([]);setClassroomsLoading(true);
+          setTimetable(undefined);setReview([]);setCourseRules([]);putStudyPlans([]);planEdits.current.clear();
+          workspaceOwner.current=authedId;
           calendarGroupChosen.current = false;
           applySavedCalendarGroup(verifiedCopy?.academicCalendarGroupId);
         }
@@ -1055,7 +1084,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRooms(snapshot.rooms);
     setPersonalEvents(snapshot.personalEvents);
     setClassroomsLoading(false);
-    saveOfflineClassrooms(snapshot.rooms, snapshot.personalEvents);
+    updateOfflineSchedule({rooms: snapshot.rooms, personalEvents: snapshot.personalEvents});
   }, []);
 
   const classroomAction = useCallback(async (action: ClassroomAction) => {

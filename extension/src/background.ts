@@ -66,9 +66,10 @@ async function pair(code: string) {
     const {data} = await api('claim', {code, label: `${browser} on ${platform}`});
     if (!data?.success || !data.token) return {success: false, message: data?.message ?? 'CATlas could not link this browser. Try again.'};
     const previous = (await saved()).token;
+    // The new link may belong to another student who uses this browser, so the old link's timetable and sign-ins go with it.
+    if (previous) { await chrome.storage.local.clear(); await vault.clear(); }
     await chrome.storage.local.set({token: data.token, portals: {}, calendarAt: 0});
-    // The new link may belong to another student who uses this browser, so the old link's sign-ins go with it.
-    if (previous) { await vault.clear(); void api('unlink', {}, previous).catch(() => {}); }
+    if (previous) { void api('unlink', {}, previous).catch(() => {}); }
     void syncAll();
     return {success: true};
   } catch { return {success: false, message: 'CATlas is not reachable. Check your connection and try again.'}; }
@@ -119,6 +120,17 @@ async function openPortal(source: Source, url: string, patterns: string[]) {
     await chrome.storage.session.set({opened});
   });
 }
+/** The student closed a tab that this extension was still reading. */
+chrome.tabs.onRemoved.addListener(tabId => void (async () => {
+  const source = await exclusive(async () => {
+    const {opened = {}} = await working(), found = opened[tabId];
+    if (found) { delete opened[tabId]; await chrome.storage.session.set({opened}); }
+    return found;
+  });
+  if (!source) return;
+  if ((await saved()).portals?.[source]?.state === 'reading') await setPortal(source, {state: 'failed', message: 'Its tab was closed before CATlas could read it. Sync again.'});
+  if (source === 'vtop') void afterVtop();
+})());
 async function takeForced(source: Source) {
   return exclusive(async () => {
     const {forced = []} = await working();
@@ -147,9 +159,11 @@ async function finishTab({id: tabId, url = ''}: chrome.tabs.Tab, signedOut: bool
 async function save(source: Source, host: string, upload: Extract<PortalMessage, {type: 'upload'}>['upload'], token: string, timetable?: VerifiedTimetable) {
   try {
     const {status: code, data} = await api('ingest', upload, token);
+    // A read that began before this browser was linked again says nothing about the new link.
+    if (code === 401 && (await saved()).token !== token) return;
     if (code === 401) {
       // The student removed this browser in CATlas, perhaps because it is lost. Its saved sign-ins go too.
-      await chrome.storage.local.remove('token');
+      await chrome.storage.local.remove(['token', 'timetable', 'vitolHost', 'calendarAt', 'rejected']);
       await vault.clear();
       await setPortal(source, {state: 'failed', message: 'This browser was unlinked. Link it again in CATlas.'});
     } else if (!data?.success) {

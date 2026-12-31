@@ -260,6 +260,11 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(screen.getByRole('link',{name:'Fictional DA'}).getAttribute('href')).toBe(submissionUrl);
     expect(screen.getByText('1:30 am')).toBeDefined();expect(screen.queryByText('Time not published')).toBeNull();
   });
+  it('puts a quiz on the day it closes, not the day it opened',()=>{
+    state.mockApp.events=[{...exam('quiz'),origin:'vitol',kind:'quiz',title:'Fictional quiz',startsOn:'2026-12-10',startsAt:'09:00',dueAt:'2026-12-12T10:00:00Z'}];
+    render(<CalendarScreen onReconnectVtop={vi.fn()}/>);fireEvent.click(screen.getByRole('button',{name:'Agenda',exact:true}));
+    expect(screen.getByText('12 December 2026')).toBeDefined();expect(screen.getByText('3:30 pm')).toBeDefined();
+  });
   it('renders VITOL records in the dashboard without inventing an opening time',()=>{
     state.mockApp.events=[{...exam('quiz'),origin:'vitol',kind:'quiz',title:'Fictional quiz closes',dueAt:'2026-12-12T10:00:00Z'}];
     render(<DashboardScreen/>);

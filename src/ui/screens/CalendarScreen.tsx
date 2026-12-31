@@ -136,7 +136,9 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
   const officialEvents: CalendarItem[] = events.filter(event => isVisibleOfficialExam(event)).flatMap(event => {
     const instant = event.dueAt && new Date(event.dueAt);
     const validInstant = instant && Number.isFinite(instant.getTime()) ? instant : undefined;
-    const date = event.startsOn || (validInstant && istDate.format(validInstant)) || event.calendarDate;
+    // Portal work belongs on the day it is due, even if it opened earlier.
+    const due = event.origin !== 'vtop' && validInstant ? validInstant : undefined;
+    const date = (due && istDate.format(due)) || event.startsOn || (validInstant && istDate.format(validInstant)) || event.calendarDate;
     if (!date) return [];
     const labelParts = [
       event.origin.toUpperCase(),
@@ -145,7 +147,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
     ].filter(Boolean);
     return [{
       id: event.id, title: event.title, origin: event.origin, date,
-      time: event.startsAt || (validInstant && clockLabel.format(validInstant)),
+      time: (due && clockLabel.format(due)) || event.startsAt || (validInstant && clockLabel.format(validInstant)),
       label: labelParts.join(', '),
       link: event.origin === 'lms' || event.origin === 'vitol' ? event.submissionUrl : undefined,
       past: ['past', 'completed'].includes(getExamTiming(event) || ''),

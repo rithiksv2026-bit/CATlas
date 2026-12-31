@@ -18,7 +18,7 @@ export interface CompanionDeps {
   startSession(req: Request, res: Response, user: AppUser): Promise<boolean>;
   readState(owner: string): Promise<{vtop?: CompanionSourceState; timetable?: VerifiedTimetable}>;
   mutate<T>(owner: string, edit: (data: AcademicEventRepository) => T): Promise<T>;
-  importEvents(data: AcademicEventRepository, source: CompanionUpload['source'], events: CanonicalEvent[], partial: boolean): {added: number; updated: number};
+  importEvents(data: AcademicEventRepository, owner: string, source: CompanionUpload['source'], events: CanonicalEvent[], partial: boolean): {added: number; updated: number};
   afterImport(owner: string): Promise<void>;
 }
 
@@ -142,7 +142,7 @@ export function registerCompanionRoutes(app: Express, deps: CompanionDeps) {
         data.setTimetable(device.owner, {semesterId: upload.semesterId, registrations: upload.registrations,
           semesterLabel: upload.semesters?.find(item => item.id === upload.semesterId)?.label});
       }
-      return deps.importEvents(data, upload.source, events, upload.partial);
+      return deps.importEvents(data, device.owner, upload.source, events, upload.partial);
     });
     await deps.afterImport(device.owner);
     return res.json({success: true, received: events.length, ...counts, syncedAt: now});

@@ -20,7 +20,8 @@ function describe(portal?: PortalStatus) {
 }
 async function render() {
   const {linked, portals} = await send<ConnectStatus>({type: 'status'});
-  if (linked) await renderVault();
+  // Syncing updates this list every few seconds. A form that the student is filling in must stay as it is.
+  if (linked && !['vault-form', 'vault-unlock', 'pin-form'].some(id => !get(id).hidden)) await renderVault();
   get('linked').hidden = !linked;
   get('unlinked').hidden = linked;
   get('portals').replaceChildren(...(Object.keys(names) as Source[]).map(source => {
@@ -61,6 +62,8 @@ function choose(source: Portal, username = '') {
   get('vault-title').textContent = `${names[source]} sign-in`;
   field('login-name').value = username;
   field('login-password').value = '';
+  get('site-field').hidden = source !== 'vitol';
+  get<HTMLSelectElement>('login-site').value = '';
 }
 /** Run one vault change, show its problem or the new state, and clear every secret from the page. */
 async function change(event: Event | undefined, work: () => Promise<unknown>, done = '') {
@@ -74,7 +77,8 @@ async function change(event: Event | undefined, work: () => Promise<unknown>, do
   return note === done;
 }
 get('vault-form').addEventListener('submit', async event => {
-  const source = field('login-portal').value as Portal, login = {username: field('login-name').value, password: field('login-password').value};
+  const source = field('login-portal').value as Portal, login = {username: field('login-name').value, password: field('login-password').value,
+    ...(source === 'vitol' && field('login-site').value ? {host: field('login-site').value} : {})};
   const saved = await change(event, async () => {
     await vault.save(source, login);
     const {rejected = []} = await chrome.storage.local.get('rejected') as {rejected?: Source[]};

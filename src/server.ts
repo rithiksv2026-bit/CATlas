@@ -323,7 +323,8 @@ function savedWork(session: AppSession, data: AcademicEventRepository) {
       if (event.semesterVerification === 'unverified' && !event.semesterId) {
         if (semester && report.semesterId && report.semesterId!==semester) return false;
         if (event.origin==='vitol' && semester && session.vitolSessionSemester && session.vitolSessionSemester!==semester) return false;
-        return event.personalCalendarVerified===true || (!semester && !report.semesterId && !connectors.vtop.getVerifiedTimetable());
+        // Work that names its portal course is never shown by itself: settlePortalWork matches it to VTOP or asks the student.
+        return event.personalCalendarVerified===true || !!event.portalCourse || (!semester && !report.semesterId && !connectors.vtop.getVerifiedTimetable());
       }
       if (!semester && !report.lastSuccessfulSyncAt) return true;
       const verifiedSemester=semester || report.semesterId;
@@ -919,18 +920,15 @@ registerCompanionRoutes(app, {
     return {vtop:data.companionState(owner).vtop, timetable:currentTimetable(data,owner)};
   },
   mutate: mutateStudent,
-  importEvents: (data, source, events, partial) => {
-    const owner = events[0]?.ownerUserId;
+  importEvents: (data, owner, source, events, partial) => {
     const outcome = new ChangeDetector(data, new NotificationGenerator(data)).processBatch(source, events, partial, false);
-    if (owner) {
-      const uploaded = new Set(events.map(event => event.sourceEventId));
-      const saved = data.getAllEvents(owner);
-      const shown = settlePortalWork(saved, data.learningState(owner).rules, currentTimetable(data,owner)).shown;
-      const shownIds = new Set(shown.map(event => event.id));
-      data.changeAcademicPushVisibility(owner, shown.filter(event => event.via==='companion' || uploaded.has(event.sourceEventId)).map(event => event.id),
-        new Set(saved.filter(event => !shownIds.has(event.id)).map(event => event.id)));
-      data.setPortalReconnect(owner, source, false);
-    }
+    const uploaded = new Set(events.map(event => event.sourceEventId));
+    const saved = data.getAllEvents(owner);
+    const shown = settlePortalWork(saved, data.learningState(owner).rules, currentTimetable(data,owner)).shown;
+    const shownIds = new Set(shown.map(event => event.id));
+    data.changeAcademicPushVisibility(owner, shown.filter(event => event.via==='companion' || uploaded.has(event.sourceEventId)).map(event => event.id),
+      new Set(saved.filter(event => !shownIds.has(event.id)).map(event => event.id)));
+    data.setPortalReconnect(owner, source, false);
     return {added:outcome.itemsAdded, updated:outcome.itemsUpdated};
   },
   afterImport: scheduleReminders,
@@ -1037,9 +1035,10 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         if (portal === 'vitol') session.vitolSessionSemester = connectors.vtop.getVerifiedTimetable()?.semesterId;
       };
       if (key !== 'vtop' && !current) await connectFromVtop(key);
-      const timetable = key === 'vtop' || (key === 'vitol' && session.vitolSessionSemester &&
-        session.vitolSessionSemester !== connectors.vtop.getVerifiedTimetable()?.semesterId)
-        ? undefined : connectors.vtop.getVerifiedTimetable();
+      // VTOP may have been read by the extension or the phone bookmark instead of this server.
+      const known = key === 'vtop' ? undefined : connectors.vtop.getVerifiedTimetable() ??
+        currentTimetable(await studentRepository(session), session.user.studentId);
+      const timetable = key === 'vitol' && session.vitolSessionSemester && session.vitolSessionSemester !== known?.semesterId ? undefined : known;
 
       const options = {studentId:session.user.studentId,semesterId,timetable,deadlineAt};
       let result = key === 'vtop'

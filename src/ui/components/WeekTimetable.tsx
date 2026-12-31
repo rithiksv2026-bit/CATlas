@@ -36,11 +36,11 @@ export function WeekTimetable({courses, now = Date.now()}: {courses: Course[]; n
       <div className="week-day" aria-hidden="true"/>
       {DAYS.map(name => <div key={name} className="week-day" data-today={name === today || undefined}>{DAY_NAMES[name]}</div>)}
       <div className="week-hours" aria-hidden="true">{Array.from({length: to - from - 1}, (_, index) => from + index + 1).map(hour => <span key={hour} style={{top: (hour - from) * 46}}>{hour % 12 || 12} {hour < 12 ? 'am' : 'pm'}</span>)}</div>
-      {DAYS.map(name => <div key={name} className="week-col" data-today={name === today || undefined}>
+      {DAYS.map(name => <div key={name} className="week-col" role="group" aria-label={DAY_NAMES[name]} data-today={name === today || undefined}>
         {classesOn(courses, name).map(({course, meeting}) => <Go key={course.code + meeting.code} className="class" to="course-detail" params={{courseCode: course.code}}
           style={{top: place(meeting.startsAt) + 1, height: place(meeting.endsAt) - place(meeting.startsAt) - 2}}
           title={`${course.title}, ${clock(meeting.startsAt)} to ${clock(meeting.endsAt)}${meeting.venue ? `, ${meeting.venue}` : ''}`}>
-          <b>{course.title}</b><span>{[meeting.venue, meeting.code].filter(Boolean).join(', ')}</span>
+          <b>{course.title}</b><span className="sr-only">, {clock(meeting.startsAt)} to {clock(meeting.endsAt)}, </span><span>{[meeting.venue, meeting.code].filter(Boolean).join(', ')}</span>
         </Go>)}
       </div>)}
     </div>

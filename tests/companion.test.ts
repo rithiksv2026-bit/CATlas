@@ -8,6 +8,7 @@ import * as persistence from '../src/persistence/sharedStorage.js';
 import {SharedStorage} from '../src/persistence/sharedStorage.js';
 import * as vtopAuth from '../src/connectors/vtop/vtopAuth.js';
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
+import {VtopConnector} from '../src/connectors/vtop/vtopConnector.js';
 import {MemoryCompanionStore, newPairingCode, readPairingCode, type CompanionStore} from '../src/companion/store.js';
 import {readUpload, toCanonicalEvents, UploadError} from '../src/companion/payload.js';
 
@@ -45,6 +46,25 @@ describe('CATlas Connect pairing and intake', () => {
     const status = await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json();
     expect(status.events).toEqual([]);
     expect(status.statusReports.lms).toMatchObject({status: 'live_synced', connectionMethod: 'companion', itemsDetected: 1});
+  });
+  it('asks about LMS work that the server read but VTOP does not confirm', async () => {
+    const cookie = await workspace(), token = await device(cookie);
+    await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
+    const read = {...repository.getAllEvents()[0]!, via: undefined};
+    const timetable = {semesterId: 'CH20262705', registrations: [{courseCode: 'TEST2002', classId: 'CH002', faculty: 'NILA SAMPLE'}]};
+    repository.setTimetable(read.ownerUserId, timetable);
+    vi.spyOn(VtopConnector.prototype, 'getVerifiedTimetable').mockReturnValue(timetable);
+    repository.saveEvent({...read, semesterVerification: 'unverified', personalCalendarVerified: false, reviewReason: 'not_in_timetable',
+      portalCourse: {key: 'lms.vit.ac.in/7', title: 'TEST1001 Synthetic', teachers: ['Someone Else']}});
+    expect(await waiting(cookie)).toMatchObject([{reason: 'not_in_timetable', teachers: ['Someone Else']}]);
+  });
+  it('clears a sign-in warning when an upload has no items', async () => {
+    const cookie = await workspace(), token = await device(cookie);
+    await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
+    const owner = repository.getAllEvents()[0]!.ownerUserId;
+    repository.setPortalReconnect(owner, 'lms', true);
+    expect((await call('/api/v1/companion/ingest', lms({events: []}), {Authorization: 'Bearer ' + token})).status).toBe(200);
+    expect(repository.portalReconnectPending(owner, 'lms')).toBe(false);
   });
   it('keeps every workspace separate', async () => {
     const mine = await workspace(), other = await workspace();

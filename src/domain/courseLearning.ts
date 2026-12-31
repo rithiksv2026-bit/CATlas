@@ -36,6 +36,8 @@ export function portalCourseOf(event: CanonicalEvent): PortalCourse | undefined 
 }
 
 const teacherPrint = (teachers: string[]) => teachers.map(normalizeFaculty).sort().join('|');
+/** One portal course can be shared by several teachers, so a course is always known together with its teachers. */
+const courseId = (course: PortalCourse) => `${course.key}#${teacherPrint(course.teachers)}`;
 /** A rule covers one course and teacher. A new teacher asks again; a course page that could not be read does not. */
 export function ruleFor(course: PortalCourse, rules: CourseRule[]) {
   const sameCourse = rules.filter(rule => rule.key === course.key);
@@ -61,9 +63,9 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
 
   // Items read before the first VTOP sync. A course shared by several teachers needs evidence for the item itself.
   const courses = [...new Map(events.filter(event => event.semesterVerification !== 'verified' && event.portalCourse?.teachers.length === 1)
-    .map(event => [event.portalCourse!.key, event.portalCourse!])).values()];
+    .map(event => [courseId(event.portalCourse!), event.portalCourse!])).values()];
   const matches = matchCourses(courses.map((course, id) => ({id, fullname: course.title, shortname: '', teachers: course.teachers[0]})), registrations, true);
-  const matched = new Map(courses.map((course, id) => [course.key, matches.get(id)]));
+  const matched = new Map(courses.map((course, id) => [courseId(course), matches.get(id)]));
 
   for (const event of events) {
     if (event.origin !== 'lms' && event.origin !== 'vitol') { shown.push(event); continue; }
@@ -77,14 +79,15 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
     if (rule?.classIds?.length && taught.length === rule.classIds.length) { place(combineClasses(taught), 'learned'); continue; }
     if (event.semesterVerification === 'verified') {
       const rows = event.classId.split(' / ').map(id => byClass.get(id));
-      if (!timetable || (event.semesterId && event.semesterId !== timetable.semesterId)) shown.push(event);
+      if (timetable && event.semesterId && event.semesterId !== timetable.semesterId) continue; // Another semester's work.
+      if (!timetable) shown.push(event);
       else if (rows.some(row => row?.courseCode !== event.courseCode)) hold('not_in_timetable');
       else if (event.faculty && rows.some(row => row!.faculty && row!.faculty !== event.faculty)) hold('teacher_differs');
       else shown.push(event);
       continue;
     }
     if (!timetable) { hold('no_timetable'); continue; }
-    const fresh = course && course.teachers.length === 1 ? matched.get(course.key) : undefined;
+    const fresh = course && course.teachers.length === 1 ? matched.get(courseId(course)) : undefined;
     if (fresh) place(fresh, 'teacher');
     else hold(!event.reviewReason || event.reviewReason === 'no_timetable' ? 'unchecked' : event.reviewReason);
   }
@@ -92,7 +95,7 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
   const review = new Map<string, ReviewCourse>();
   for (const {event, course, reason} of waiting) {
     if (!course) continue;
-    const id = `${course.key}#${teacherPrint(course.teachers)}`;
+    const id = courseId(course);
     const entry = review.get(id) ?? {id, key: course.key, source: event.origin as 'lms' | 'vitol', title: course.title, teachers: course.teachers, reason, items: [],
       suggestedClassIds: courseCandidates({id: 0, fullname: course.title, shortname: ''}, registrations).map(row => row.classId)};
     entry.items.push({id: event.id, title: event.title, dueAt: event.dueAt, date: event.startsOn ?? event.calendarDate, url: event.submissionUrl});

@@ -112,7 +112,7 @@ export function SourcesScreen({onOpenVtop}: {onOpenVtop: (syncAll?: boolean) => 
   const done = (text: string) => { setDialog(null); setMessage(text); };
   const disconnect = async (portal: Portal) => {
     setDisconnecting(portal);
-    try { await disconnectSource(portal); await signIns().remove(portal).catch(() => {}); } finally { setDisconnecting(null); }
+    try { if (await disconnectSource(portal)) await signIns().remove(portal).catch(() => {}); } finally { setDisconnecting(null); }
   };
   const count = (portal: 'lms' | 'vitol') => events.filter(event => event.origin === portal).length;
   const summary: Record<Portal, string> = {

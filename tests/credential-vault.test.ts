@@ -46,6 +46,23 @@ describe('Sign-ins saved on this device', () => {
     await vault.save('lms', {username: 'a', password: 'published', published: true});
     expect(await vault.read('lms')).toEqual({username: 'a', password: 'typed'});
   });
+  it('keeps the known portal address when only the password changes', async () => {
+    const vault = new CredentialVault(memory().storage, pageMemory());
+    await vault.save('vitol', {username: 'a', password: 'old', host: 'vitolcc1.vit.ac.in'});
+    await vault.save('vitol', {username: 'a', password: 'new'});
+    expect(await vault.read('vitol')).toEqual({username: 'a', password: 'new', host: 'vitolcc1.vit.ac.in'});
+  });
+  it('locks an open page when another one changes the PIN', async () => {
+    const {storage} = memory(), one = new CredentialVault(storage, pageMemory()), two = new CredentialVault(storage, pageMemory());
+    await one.save('vtop', login);
+    await one.setPin('482913');
+    await two.unlock('482913');
+    await two.setPin('775201');
+    expect(await one.status()).toMatchObject({state: 'locked', pin: true, saved: {}});
+    await expect(one.save('lms', login)).rejects.toMatchObject({code: 'LOCKED'});
+    await one.unlock('775201');
+    expect((await one.read('vtop'))?.password).toBe(login.password);
+  });
   it('locks behind a PIN on a new page, and opens only with the right one', async () => {
     const {storage} = memory(), vault = new CredentialVault(storage, pageMemory());
     await vault.save('vtop', login);

@@ -55,14 +55,14 @@ export function saveOfflineSchedule({user, events, academicCalendar, academicCal
   } catch { /* The online schedule remains usable if the browser cannot save it. */ }
 }
 
-export function saveOfflineClassrooms(rooms: ClassRoom[], personalEvents: PersonalEvent[]) {
+/** Replaces parts of the saved copy without a new read from the server. */
+export function updateOfflineSchedule(parts: Partial<Pick<SavedSchedule, 'rooms' | 'personalEvents' | 'studyPlans'>>) {
   try {
     const existing = readOfflineSchedule();
     if (!existing) return;
     localStorage.setItem(offlineScheduleKey, JSON.stringify({
       ...existing,
-      rooms,
-      personalEvents,
+      ...parts,
       savedAt: Date.now(),
     }));
   } catch { /* Storage can be unavailable. */ }

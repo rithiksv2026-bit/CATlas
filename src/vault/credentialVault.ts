@@ -86,7 +86,14 @@ export class CredentialVault {
     if (!await this.pinInfo()) return JSON.parse(new TextDecoder().decode(bytes)) as Logins;
     const key = await this.unlocked.get();
     if (!key) throw new VaultError('LOCKED', 'Enter your PIN to use saved sign-ins.');
-    return JSON.parse(new TextDecoder().decode(await open(await pinKey(key), split(bytes)))) as Logins;
+    let plain: Uint8Array<ArrayBuffer>;
+    try { plain = await open(await pinKey(key), split(bytes)); }
+    catch {
+      // Another tab set a different PIN, so this page's key no longer fits.
+      await this.unlocked.set(undefined);
+      throw new VaultError('LOCKED', 'Enter your PIN to use saved sign-ins.');
+    }
+    return JSON.parse(new TextDecoder().decode(plain)) as Logins;
   }
   private async store(logins: Logins, pin: {info: PinInfo; key: number[]} | 'none' | 'same' = 'same') {
     let bytes: Uint8Array<ArrayBuffer> = new TextEncoder().encode(JSON.stringify(logins));
@@ -104,8 +111,9 @@ export class CredentialVault {
       const present = !!await this.outer(), info = await this.pinInfo();
       const retryAt = info && info.retryAt > Date.now() ? info.retryAt : undefined;
       if (!present) return {state: 'empty', pin: false, saved: {}};
-      if (info && !await this.unlocked.get()) return {state: 'locked', pin: true, saved: {}, retryAt};
-      const saved = Object.fromEntries(Object.entries(await this.load()).map(([portal, login]) => [portal, {username: login.username, published: !!login.published}]));
+      const logins = await this.load().catch(error => { if (error instanceof VaultError && error.code === 'LOCKED') return undefined; throw error; });
+      if (!logins) return {state: 'locked', pin: true, saved: {}, retryAt};
+      const saved = Object.fromEntries(Object.entries(logins).map(([portal, login]) => [portal, {username: login.username, published: !!login.published}]));
       return {state: 'open', pin: !!info, saved};
     });
   }
@@ -115,10 +123,10 @@ export class CredentialVault {
       if (!portals.includes(portal) || !login.username.trim() || !login.password || login.username.length > 80 || login.password.length > 200) {
         throw new VaultError('INVALID', 'Enter a username and password.');
       }
-      const logins = await this.load();
+      const logins = await this.load(), host = login.host ?? logins[portal]?.host;
       // An account that VTOP publishes never replaces one that the student typed.
       if (login.published && logins[portal] && !logins[portal].published) return;
-      await this.store({...logins, [portal]: {username: login.username.trim(), password: login.password, ...(login.published ? {published: true} : {}), ...(login.host ? {host: login.host} : {}), ...(login.owner ? {owner: login.owner} : {})}});
+      await this.store({...logins, [portal]: {username: login.username.trim(), password: login.password, ...(login.published ? {published: true} : {}), ...(host ? {host} : {}), ...(login.owner ? {owner: login.owner} : {})}});
     });
   }
   remove(portal: Portal): Promise<void> {

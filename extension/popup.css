@@ -34,7 +34,7 @@ button:disabled { opacity: .55; cursor: default; }
 
 #vault { margin-top: 18px; }
 label { display: block; margin: 10px 0 4px; font-size: 13px; font-weight: 600; }
-input { width: 100%; min-width: 0; min-height: 38px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
+input, select { width: 100%; min-width: 0; min-height: 38px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
 form .primary { margin-top: 12px; }
 form .primary + button { width: 100%; margin-top: 8px; }
 .form-title { margin: 0; font-weight: 600; }

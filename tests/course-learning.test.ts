@@ -39,6 +39,18 @@ describe('Work that VTOP confirms', () => {
     expect(shown).toEqual([]);
     expect(review).toMatchObject([{key: 'lms.vit.ac.in/7', reason: 'teacher_differs', suggestedClassIds: ['CH001'], items: [{id: 'e1', title: 'DA 1'}]}]);
   });
+  it('keeps teachers apart when they share one portal course', () => {
+    const shared = (id: string, teacher: string) => work({id, reviewReason: 'no_timetable', portalCourse: {key: 'lms.vit.ac.in/7', title: 'TEST1001 Synthetic Programming', teachers: [teacher]}});
+    for (const events of [[shared('theirs', 'Someone Else'), shared('mine', 'Ramesh Kumar S')], [shared('mine', 'Ramesh Kumar S'), shared('theirs', 'Someone Else')]]) {
+      const {shown, review} = settlePortalWork(events, [], timetable);
+      expect(shown.map(event => event.id)).toEqual(['mine']);
+      expect(review.flatMap(course => course.items.map(item => item.id))).toEqual(['theirs']);
+    }
+  });
+  it('drops work that was confirmed for another semester', () => {
+    const old = work({semesterVerification: 'verified', semesterId: 'CH20262701', classId: 'CH001', reviewReason: undefined});
+    expect(settlePortalWork([old], [], timetable)).toEqual({shown: [], review: []});
+  });
   it('remembers a trusted course, and asks again when its teacher changes', () => {
     expect(settlePortalWork([work()], [rule()], timetable).shown).toMatchObject([{classId: 'CH001', matchedBy: 'learned', semesterVerification: 'verified', faculty: timetable.registrations[0]!.faculty}]);
     const moved = work({portalCourse: {...work().portalCourse!, teachers: ['New Person']}});
