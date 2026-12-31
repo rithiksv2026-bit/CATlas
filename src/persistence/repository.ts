@@ -8,6 +8,9 @@ import {
   SourceHealth,
   EventOrigin,
 } from '../domain/types.js';
+import type {VerifiedTimetable} from '../connectors/types.js';
+import type {CourseRule} from '../domain/courseLearning.js';
+import type {StudyPlan} from '../domain/studyPlan.js';
 import type {CompanionSourceState, CompanionState} from '../companion/types.js';
 
 export interface PersistedRepositoryState {
@@ -20,7 +23,11 @@ export interface PersistedRepositoryState {
   plannerAlerts?: Array<[string, {enabled:boolean; read:Array<[string, number]>}]>;
   academicPush?: Array<[string,{eventIds:string[];reconnect:string[]}]>;
   companion?: Array<[string, CompanionState]>;
+  learning?: Array<[string, LearningState]>;
 }
+
+/** What CATlas keeps about a student's courses between syncs, shared by all of their devices. */
+interface LearningState { timetable?: VerifiedTimetable; rules: CourseRule[]; plans: StudyPlan[] }
 
 /**
  * In-Memory & Persistent Repository for CATlas Academic Events.
@@ -36,6 +43,7 @@ export class AcademicEventRepository {
   private sourceHealthMap: Map<EventOrigin, SourceHealth> = new Map();
   private academicPush = new Map<string,{eventIds:string[];reconnect:string[]}>();
   private companion = new Map<string, CompanionState>();
+  private learning = new Map<string, LearningState>();
 
   constructor(private persistenceFilePath?: string | null, snapshot?: PersistedRepositoryState) {
     if (snapshot) {
@@ -52,7 +60,7 @@ export class AcademicEventRepository {
       events: [...this.events.values()], versions: this.versions, fieldChanges: this.fieldChanges,
       notifications: this.notifications, sourceHealth: this.getAllSourceHealth(),
       plannerAlerts: [...this.plannerAlerts], academicPush:[...this.academicPush],
-      companion: [...this.companion],
+      companion: [...this.companion], learning: [...this.learning],
       savedAt: new Date().toISOString(),
     };
   }
@@ -69,6 +77,7 @@ export class AcademicEventRepository {
     this.plannerAlerts = new Map(data.plannerAlerts ?? []);
     this.academicPush = new Map(data.academicPush ?? []);
     this.companion = new Map(data.companion ?? []);
+    this.learning = new Map(data.learning ?? []);
     if (data.sourceHealth) {
       this.sourceHealthMap = new Map(Object.entries(data.sourceHealth) as [EventOrigin, SourceHealth][]);
     }
@@ -141,11 +150,40 @@ export class AcademicEventRepository {
     this.versions = [];
     this.fieldChanges = [];
     this.notifications = [];
-    this.plannerAlerts.clear();this.academicPush.clear();this.companion.clear();
+    this.plannerAlerts.clear();this.academicPush.clear();this.companion.clear();this.learning.clear();
     this.resetHealth();
     this.saveToFile();
   }
 
+  public learningState(owner: string): LearningState { return this.learning.get(owner) ?? {rules: [], plans: []}; }
+  private setLearning(owner: string, change: Partial<LearningState>) {
+    this.learning.set(owner, {...this.learningState(owner), ...change});
+    this.saveToFile();
+  }
+  public setTimetable(owner: string, timetable: VerifiedTimetable) { this.setLearning(owner, {timetable}); }
+  /** A new decision about the same course and teacher replaces the old one. */
+  public addCourseRule(owner: string, rule: CourseRule, limit: number) {
+    const others = this.learningState(owner).rules.filter(item => item.key !== rule.key || item.teachers.join('|') !== rule.teachers.join('|'));
+    if (others.length >= limit) return false;
+    this.setLearning(owner, {rules: [...others, rule]});
+    return true;
+  }
+  public removeCourseRule(owner: string, id: string) {
+    const {rules} = this.learningState(owner);
+    if (!rules.some(rule => rule.id === id)) return false;
+    this.setLearning(owner, {rules: rules.filter(rule => rule.id !== id)});
+    return true;
+  }
+  public saveStudyPlan(owner: string, plan: StudyPlan, limit: number): 'full' | {accepted: boolean; plan: StudyPlan} {
+    const known = new Set(this.getAllEvents(owner).map(event => event.id));
+    const plans = this.learningState(owner).plans.filter(item => known.has(item.examId));
+    const current = plans.find(item => item.examId === plan.examId);
+    if (plan.rev !== (current?.rev ?? 0)) return {accepted: false, plan: current ?? {examId: plan.examId, rev: 0, tasks: []}};
+    if (!current && plans.length >= limit) return 'full';
+    const next = {...plan, rev: plan.rev + 1};
+    this.setLearning(owner, {plans: [...plans.filter(item => item !== current), next]});
+    return {accepted: true, plan: next};
+  }
   /** Last upload from the browser extension, by portal. */
   public companionState(owner: string): CompanionState { return this.companion.get(owner) ?? {}; }
   public setCompanionState(owner: string, source: keyof CompanionState, state: CompanionSourceState | undefined) {
@@ -154,10 +192,10 @@ export class AcademicEventRepository {
     this.companion.set(owner, next);
     this.saveToFile();
   }
-  /** An upload has no browser session, so it adds its own events and leaves the rest of the list alone. */
-  public addAcademicPushVisibility(owner: string, events: CanonicalEvent[]) {
+  /** An upload has no browser session, so it adds its own events, drops those now waiting for review and leaves the rest alone. */
+  public changeAcademicPushVisibility(owner: string, add: string[], remove: Set<string>) {
     const context = this.academicPush.get(owner) ?? {eventIds: [], reconnect: []};
-    context.eventIds = [...new Set([...context.eventIds, ...events.map(event => event.id)])];
+    context.eventIds = [...new Set([...context.eventIds, ...add])].filter(id => !remove.has(id));
     this.academicPush.set(owner, context);
     this.saveToFile();
   }
@@ -165,7 +203,7 @@ export class AcademicEventRepository {
   // A worker must not send an alert for an event hidden by the student's portal filters.
   public setAcademicPushVisibility(owner:string,events:CanonicalEvent[]) {
     const context=this.academicPush.get(owner) ?? {eventIds:[],reconnect:[]};
-    context.eventIds=events.filter(event=>event.ownerUserId===owner && event.provenance==='official' && (event.origin==='vtop' || ((event.origin==='lms'||event.origin==='vitol') && (event.semesterVerification==='verified'||event.personalCalendarVerified===true)))).map(event=>event.id);
+    context.eventIds=events.filter(event=>event.ownerUserId===owner && event.provenance==='official' && (event.origin==='vtop' || ((event.origin==='lms'||event.origin==='vitol') && event.semesterVerification==='verified'))).map(event=>event.id);
     this.academicPush.set(owner,context);this.saveToFile();
   }
   public academicPushEligible(owner:string,eventId:string) {

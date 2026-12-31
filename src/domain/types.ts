@@ -110,6 +110,15 @@ export type EventStatus =
 
 export type EventProvenance = 'official' | 'student_created';
 
+export interface PortalCourse {
+  /** Portal host and course number, for example lms.vit.ac.in/123. */
+  key: string;
+  title: string;
+  teachers: string[];
+}
+
+export type ReviewReason = 'no_timetable' | 'not_in_timetable' | 'teacher_missing' | 'teacher_differs' | 'unchecked';
+
 export interface CanonicalEvent {
   id: string; // Internal immutable UUID
   origin: EventOrigin;
@@ -129,6 +138,12 @@ export interface CanonicalEvent {
   via?: 'companion';
   /** Positive evidence from the student's authenticated portal, separate from VTOP mapping. */
   personalCalendarVerified?: boolean;
+  /** The LMS or VITOL course page this item came from. Names are as the portal shows them. */
+  portalCourse?: PortalCourse;
+  /** How an LMS or VITOL item was tied to the VTOP timetable. */
+  matchedBy?: 'teacher' | 'term' | 'learned';
+  /** Why an LMS or VITOL item is waiting for the student instead of showing on the main screens. */
+  reviewReason?: ReviewReason;
   /** Day published in a personal calendar when no opening/closing time was confirmed. */
   calendarDate?: string;
   semesterId?: string;

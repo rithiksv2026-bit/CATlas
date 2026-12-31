@@ -159,7 +159,7 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     expect(repository.getAllEvents('STUDENT_B')).toHaveLength(0);
     const repeat=await (await sync()).json();expect(repeat.outcomes.lms.itemsAdded).toBe(0);expect(auth).toHaveBeenCalledTimes(1);expect(published).toHaveBeenCalledTimes(1);
   });
-  it('returns a genuine personal VITOL quiz even with a known semester and missing faculty metadata',async()=>{
+  it('keeps a VITOL quiz for review when neither its teacher nor its term can be confirmed',async()=>{
     const session=loginSession('personal-quiz','QUIZ_OWNER');
     const vtop=new VtopConnector(),lms=new LmsConnector(),vitol=new VitolConnector();
     Object.assign(session,{connectors:{vtop,lms,vitol}});
@@ -176,8 +176,9 @@ describe('Real local HTTP security boundaries (fictional users only)',()=>{
     const response=await request('/api/v1/sync','personal-quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"source":"vitol"}'});
     expect(response.status).toBe(200);
     const data=await (await request('/api/v1/quizzes','personal-quiz')).json();
-    expect(data.events).toHaveLength(1);
-    expect(data.events[0]).toMatchObject({title:'Personal quiz',semesterVerification:'unverified',personalCalendarVerified:true});
+    expect(data.events).toHaveLength(0);
+    const workspace=await (await request('/api/v1/workspace','personal-quiz')).json();
+    expect(workspace.review).toMatchObject([{source:'vitol',reason:'teacher_missing',suggestedClassIds:['CH01'],items:[{title:'Personal quiz'}]}]);
   });
   it('syncs existing Moodle sessions when VTOP is unavailable and reports a later outage separately',async()=>{
     const session=loginSession('isolated-portals','ISOLATED_A');

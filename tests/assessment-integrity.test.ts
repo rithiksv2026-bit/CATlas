@@ -48,7 +48,7 @@ describe('Student-specific assessment integrity',()=>{
     expect((await connector.sync(options)).normalizedEvents).toHaveLength(1);
     expect(connector.isAssessmentBlocked(key(11))).toBe(false);
   });
-  it('keeps VITOL quizzes visible from the authenticated personal calendar even when faculty data is missing',async()=>{
+  it('reads VITOL quizzes with missing faculty data in full and leaves them for review',async()=>{
     const connector=new VitolConnector();
     connector.setSession({source:'vitol',cookies:'MoodleSession=synthetic',csrfToken:'synthetic',authorizedId:'42',createdAt:new Date().toISOString()});
     const quiz={...activity(21),component:'mod_quiz',eventtype:'close',action:{url:'/mod/quiz/view.php?id=21'}};
@@ -60,10 +60,30 @@ describe('Student-specific assessment integrity',()=>{
     const result=await connector.sync(options);
     expect(result.normalizedEvents).toHaveLength(1);
     expect(result.normalizedEvents[0]).toMatchObject({semesterVerification:'unverified',personalCalendarVerified:true,dueAt:new Date(quiz.timestart*1000).toISOString()});
-    expect(connector.getStatusReport()).toMatchObject({status:'degraded',lastErrorMessage:expect.stringContaining('some assessments could not be mapped')});
+    expect(connector.getStatusReport()).toMatchObject({status:'live_synced',lastErrorMessage:undefined});
+    expect(result.normalizedEvents[0]).toMatchObject({reviewReason:'teacher_missing',portalCourse:{title:'TEST1001',teachers:[]}});
     const restored=new VitolConnector();
     restored.restoreState(connector.exportState());
     expect(restored.getStatusReport().lastErrorMessage).toBe(connector.getStatusReport().lastErrorMessage);
+  });
+  it('places a VITOL quiz by course and current term when no teacher is published',async()=>{
+    const connector=new VitolConnector();
+    connector.setSession({source:'vitol',cookies:'MoodleSession=synthetic',csrfToken:'synthetic',authorizedId:'42',createdAt:new Date().toISOString()});
+    const quiz={...activity(21),component:'mod_quiz',eventtype:'close',action:{url:'/mod/quiz/view.php?id=21'}};
+    vi.spyOn(MoodleClient.prototype,'calendar').mockResolvedValue([quiz]);
+    vi.spyOn(MoodleClient.prototype,'enrolledCourses').mockResolvedValue([{id:7,fullname:'TEST1001 - Win 2026-2027',shortname:'TEST1001'}]);
+    vi.spyOn(MoodleClient.prototype,'activityTeacher').mockResolvedValue(undefined);
+    vi.spyOn(MoodleClient.prototype,'activity').mockResolvedValue({courseId:7,courseName:'TEST1001',title:'Quiz 21'});
+    const teachers=vi.spyOn(MoodleClient.prototype,'courseTeachers').mockResolvedValue('Teacher: Admin User');
+    const sync=async(semesterLabel:string)=>(await connector.sync({...options,timetable:{...options.timetable,semesterLabel}})).normalizedEvents[0];
+    expect(await sync('Winter Semester 2026-27')).toMatchObject({semesterVerification:'verified',matchedBy:'term',classId:'CH01'});
+    expect(await sync('Fall Semester 2026-27')).toMatchObject({semesterVerification:'unverified',reviewReason:'teacher_missing'});
+    // A published teacher who is not on the timetable is evidence against the course, so the term is not enough.
+    teachers.mockResolvedValue('Teacher: Other Faculty');
+    expect(await sync('Winter Semester 2026-27')).toMatchObject({semesterVerification:'unverified',reviewReason:'teacher_differs'});
+    // An unreadable teacher list is not proof that no teacher is published.
+    teachers.mockRejectedValue(new MoodleError('NETWORK_TIMEOUT','Timeout'));
+    expect(await sync('Winter Semester 2026-27')).toMatchObject({semesterVerification:'unverified',reviewReason:'unchecked'});
   });
   it('verifies a complete empty calendar independently of an admin-only course shell and maps an explicit quiz faculty',async()=>{
     const connector=new VitolConnector();

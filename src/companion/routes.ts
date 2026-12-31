@@ -6,7 +6,8 @@ import type {AcademicEventRepository} from '../persistence/repository.js';
 import type {CompanionStore} from './store.js';
 import {newDeviceToken, newPairingCode, PAIRING_TTL_MS, readPairingCode} from './store.js';
 import {readUpload, toCanonicalEvents, UploadError} from './payload.js';
-import type {CompanionSourceState, CompanionState, CompanionUpload} from './types.js';
+import type {VerifiedTimetable} from '../connectors/types.js';
+import type {CompanionSourceState, CompanionUpload} from './types.js';
 
 export interface CompanionDeps {
   store(): CompanionStore;
@@ -15,7 +16,7 @@ export interface CompanionDeps {
   loadSession(req: Request): Promise<AppSession | undefined>;
   /** Create an application session for a user and set its cookie. */
   startSession(req: Request, res: Response, user: AppUser): Promise<boolean>;
-  readState(owner: string): Promise<CompanionState>;
+  readState(owner: string): Promise<{vtop?: CompanionSourceState; timetable?: VerifiedTimetable}>;
   mutate<T>(owner: string, edit: (data: AcademicEventRepository) => T): Promise<T>;
   importEvents(data: AcademicEventRepository, source: CompanionUpload['source'], events: CanonicalEvent[], partial: boolean): {added: number; updated: number};
   afterImport(owner: string): Promise<void>;
@@ -59,10 +60,9 @@ export function registerCompanionRoutes(app: Express, deps: CompanionDeps) {
     const device = token ? await deps.store().useDevice(token) : undefined;
     if (!device) return res.status(401).json({success: false, error: 'DEVICE_UNLINKED'});
     if (!await deps.store().allow('context', device.id, 60, 10 * MINUTE)) return tooMany(res);
-    const {vtop} = await deps.readState(device.owner);
+    const {vtop, timetable} = await deps.readState(device.owner);
     return res.json({success: true, calendarDue: !vtop?.calendarAt || Date.now() - Date.parse(vtop.calendarAt) > 24 * 60 * MINUTE,
-      timetable: vtop?.semesterId && vtop.registrations?.length ? {semesterId: vtop.semesterId, registrations: vtop.registrations,
-        semesterLabel: vtop.semesters?.find(item => item.id === vtop.semesterId)?.label} : undefined});
+      timetable});
   }));
 
   // The key inside a phone bookmark. It can add data to this workspace and read back its timetable, nothing else.
@@ -138,6 +138,10 @@ export function registerCompanionRoutes(app: Express, deps: CompanionDeps) {
         calendar: upload.calendar ?? (previous?.semesterId === upload.semesterId ? previous?.calendar : undefined),
       };
       data.setCompanionState(device.owner, upload.source, state);
+      if (upload.source === 'vtop' && upload.semesterId && upload.registrations?.length) {
+        data.setTimetable(device.owner, {semesterId: upload.semesterId, registrations: upload.registrations,
+          semesterLabel: upload.semesters?.find(item => item.id === upload.semesterId)?.label});
+      }
       return deps.importEvents(data, upload.source, events, upload.partial);
     });
     await deps.afterImport(device.owner);

@@ -91,10 +91,12 @@ export class ChangeDetector {
     }
 
     if ((incoming.origin === 'lms' || incoming.origin === 'vitol') &&
-        incoming.semesterVerification === 'unverified' && incoming.personalCalendarVerified!==true && existing.semesterId) {
+        incoming.semesterVerification === 'unverified' && existing.semesterId &&
+        (incoming.personalCalendarVerified!==true || incoming.reviewReason==='no_timetable' || incoming.reviewReason==='unchecked')) {
       // The same official activity can reappear while VTOP is unavailable.
       incoming = {...incoming, semesterId: existing.semesterId, semesterVerification: existing.semesterVerification,
-        courseCode: existing.courseCode, courseTitle: existing.courseTitle, classId: existing.classId, faculty: existing.faculty};
+        courseCode: existing.courseCode, courseTitle: existing.courseTitle, classId: existing.classId, faculty: existing.faculty, matchedBy: existing.matchedBy,
+        ...(existing.semesterVerification==='verified' ? {reviewReason:undefined} : {})};
     }
 
     // Calendar-only results cannot establish that a completed assessment was reopened.
@@ -142,6 +144,9 @@ export class ChangeDetector {
         existing.classId = incoming.classId;
         existing.faculty = incoming.faculty;
         existing.submissionUrl = incoming.submissionUrl;
+        existing.portalCourse = incoming.portalCourse ?? existing.portalCourse;
+        existing.matchedBy = incoming.matchedBy;
+        existing.reviewReason = incoming.reviewReason;
       }
       // If it was previously unconfirmed missing, restore scheduled
       if (restoredFromMissing) {

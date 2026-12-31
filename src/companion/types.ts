@@ -8,7 +8,8 @@ export type {AcademicSource};
 export type CompanionEvent = Pick<CanonicalEvent,
   'sourceEventId' | 'kind' | 'title' | 'courseCode' | 'courseTitle' | 'faculty' | 'submissionUrl' | 'classId' | 'slot' |
   'semesterVerification' | 'calendarDate' | 'semesterId' | 'examSession' | 'startsOn' | 'startsAt' | 'endsAt' |
-  'reportingAt' | 'dueAt' | 'venue' | 'seatLocation' | 'seatNo' | 'status' | 'completionVerified' | 'cancellationReason'>;
+  'reportingAt' | 'dueAt' | 'venue' | 'seatLocation' | 'seatNo' | 'status' | 'completionVerified' | 'cancellationReason' |
+  'portalCourse' | 'matchedBy' | 'reviewReason'>;
 
 export interface CompanionCalendar {
   groupId: string;

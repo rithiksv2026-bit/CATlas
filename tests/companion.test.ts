@@ -28,7 +28,8 @@ async function device(cookie: string) {
   const {code} = await (await call('/api/v1/companion/pairing', {kind: 'extension'}, {Cookie: cookie})).json();
   return (await (await call('/api/v1/companion/claim', {code, label: 'Chrome on Windows'})).json()).token as string;
 }
-const events = async (cookie: string) => (await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json()).events;
+/** Without a VTOP timetable, uploaded LMS work waits in the review tray. */
+const waiting = async (cookie: string) => (await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json()).review;
 
 const lms = (over: object = {}, event: object = {}) => ({v: 1, source: 'lms', host: 'lms.vit.ac.in', partial: false, events: [{
   sourceEventId: 'lms:lms.vit.ac.in:activity:assign:501', kind: 'da', title: 'Digital Assignment 1', courseCode: 'TEST1001', classId: 'COURSE-7',
@@ -39,16 +40,17 @@ describe('CATlas Connect pairing and intake', () => {
     const cookie = await workspace(), token = await device(cookie);
     const saved = await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
     expect(await saved.json()).toMatchObject({success: true, received: 1, added: 1});
-    const [event] = await events(cookie);
-    expect(event).toMatchObject({title: 'Digital Assignment 1', origin: 'lms', via: 'companion', provenance: 'official'});
+    expect(await waiting(cookie)).toMatchObject([{key: 'lms.vit.ac.in/7', reason: 'no_timetable', items: [{title: 'Digital Assignment 1'}]}]);
+    expect(repository.getAllEvents()).toMatchObject([{title: 'Digital Assignment 1', origin: 'lms', via: 'companion', provenance: 'official'}]);
     const status = await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json();
+    expect(status.events).toEqual([]);
     expect(status.statusReports.lms).toMatchObject({status: 'live_synced', connectionMethod: 'companion', itemsDetected: 1});
   });
   it('keeps every workspace separate', async () => {
     const mine = await workspace(), other = await workspace();
     await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + await device(mine)});
-    expect(await events(mine)).toHaveLength(1);
-    expect(await events(other)).toHaveLength(0);
+    expect(await waiting(mine)).toHaveLength(1);
+    expect(await waiting(other)).toHaveLength(0);
   });
   it('never lets an upload choose its owner, provenance, hash or verification time', () => {
     const [event] = toCanonicalEvents(readUpload(lms({ownerUserId: '21BCE0001'}, {ownerUserId: '21BCE0001', id: 'x', provenance: 'student_created', materialHash: 'x', lastVerifiedAt: '2099-01-01', origin: 'vtop'})), 'ws_mine', '2026-12-30T00:00:00.000Z');
@@ -119,7 +121,7 @@ describe('CATlas Connect pairing and intake', () => {
     vi.spyOn(vtopAuth, 'authenticateVtop').mockResolvedValue({success: true, authorizedID: 'A', studentId: '24TST0001', cookies: 'JSESSIONID=x', csrf: 'c'});
     const response = await call('/api/v1/login', {sessionId: 'attempt', username: '24TST0001', password: 'p', captchaStr: 'C', deferSync: true}, {Cookie: cookie + '; catalyst_login=attempt'});
     expect((await response.clone().json()).user).toMatchObject({workspace: true, portalId: '24TST0001'});
-    expect(await events(cookieOf(response))).toHaveLength(1);
+    expect(await waiting(cookieOf(response))).toHaveLength(1);
   });
   it('explains what to do when a workspace has nothing to sync from here', async () => {
     const response = await call('/api/v1/sync', {source: 'all'}, {Cookie: await workspace()});
@@ -191,8 +193,8 @@ describe.each(['memory', 'postgres'] as const)('companion store: %s', kind => {
     vi.spyOn(persistence, 'sharedStorage').mockReturnValue(shared);
     const cookie = await workspace(), token = await device(cookie);
     expect((await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token})).status).toBe(200);
-    expect(await events(cookie)).toHaveLength(1);
+    expect(await waiting(cookie)).toHaveLength(1);
     const {code} = await (await call('/api/v1/companion/pairing', {kind: 'phone'}, {Cookie: cookie})).json();
-    expect(await events(cookieOf(await call('/api/v1/companion/link', {code})))).toHaveLength(1);
+    expect(await waiting(cookieOf(await call('/api/v1/companion/link', {code})))).toHaveLength(1);
   });
 });
