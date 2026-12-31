@@ -1,0 +1,12 @@
+WebView: 109.0.5414.123
+PASS the app opens on one clear button
+INFO real VTOP: {"state": "failed", "at": 1798713331816, "message": "VTOP did not give a secure connection, so CATlas stopped."} screen: ✕ Close and stop syncing | Sign in to LMS | lms.vit.ac.in | Skip | Log in | t | Log in
+INFO real VTOP from this machine: 000 verify=20 curl: (60) SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+PASS closing the sign-in page stops the sync
+PASS VTOP is read right after signing in  [{"syncedAt": 1798713374792, "count": 2, "state": "synced", "at": 1798713374792}]
+ERROR AssertionError('Timed out: LMS')
