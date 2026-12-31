@@ -2,7 +2,7 @@ import type {VerifiedTimetable} from '../../src/connectors/types.js';
 import {CredentialVault, indexedDbStorage} from '../../src/vault/credentialVault.js';
 import type {ReadResult} from './read.js';
 import {sessionPin} from './sessionPin.js';
-import {portalUrls, sourceOf, type ConnectStatus, type ControlMessage, type LoginReply, type OffscreenRequest, type PortalContext, type PortalMessage, type PortalStatus, type Source} from './messages.js';
+import {isSignInPage, portalUrls, sourceOf, type ConnectStatus, type ControlMessage, type LoginReply, type OffscreenRequest, type PortalContext, type PortalMessage, type PortalStatus, type Source} from './messages.js';
 
 declare const __CATLAS_API__: string;
 declare const __CATLAS_ORIGINS__: string[];
@@ -67,7 +67,8 @@ async function pair(code: string) {
     if (!data?.success || !data.token) return {success: false, message: data?.message ?? 'CATlas could not link this browser. Try again.'};
     const previous = (await saved()).token;
     await chrome.storage.local.set({token: data.token, portals: {}, calendarAt: 0});
-    if (previous) void api('unlink', {}, previous).catch(() => {});
+    // The new link may belong to another student who uses this browser, so the old link's sign-ins go with it.
+    if (previous) { await vault.clear(); void api('unlink', {}, previous).catch(() => {}); }
     void syncAll();
     return {success: true};
   } catch { return {success: false, message: 'CATlas is not reachable. Check your connection and try again.'}; }
@@ -246,7 +247,7 @@ async function onPortal(message: PortalMessage, sender: chrome.runtime.MessageSe
       if (assist) await chrome.storage.session.remove('signInTab');
       return {assist} satisfies LoginReply;
     }
-    const login = token ? await vault.read(message.source).catch(() => undefined) : undefined;
+    const login = token && isSignInPage(sender.url!) ? await vault.read(message.source).catch(() => undefined) : undefined;
     return {login: login && {username: login.username, password: login.password}} satisfies LoginReply;
   }
   if (message.type === 'accounts') { if (token && host === 'vtopcc.vit.ac.in') await keepAccounts(message.accounts); return {}; }

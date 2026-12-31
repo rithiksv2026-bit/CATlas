@@ -518,7 +518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       setIsLoading(true);
       const other = (['lms', 'vitol'] as const).filter(id => (source === 'all' || source === id) && sourceReports[id]?.status === 'auth_required');
-      if (other.length) await reconnectSaved(other, !!currentUser?.workspace);
+      if (other.length && currentUser) await reconnectSaved(other, currentUser);
       if (epoch !== authEpoch.current) return;
       const res = await fetch('/api/v1/sync', {
         method: 'POST',

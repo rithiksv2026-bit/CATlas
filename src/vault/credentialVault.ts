@@ -8,7 +8,7 @@
  * guessed by someone who has copied the whole browser profile. It keeps passwords off the CATlas server and out of plain storage.
  */
 export type Portal = 'vtop' | 'lms' | 'vitol';
-export interface PortalLogin { username: string; password: string; /** Read from VTOP's own account page, not typed by the student. */ published?: boolean; host?: string }
+export interface PortalLogin { username: string; password: string; /** Read from VTOP's own account page, not typed by the student. */ published?: boolean; host?: string; /** The CATlas workspace that saved it. */ owner?: string }
 type Logins = Partial<Record<Portal, PortalLogin>>;
 interface Sealed { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer }
 interface PinInfo { salt: Uint8Array<ArrayBuffer>; iterations: number; failures: number; retryAt: number }
@@ -118,7 +118,7 @@ export class CredentialVault {
       const logins = await this.load();
       // An account that VTOP publishes never replaces one that the student typed.
       if (login.published && logins[portal] && !logins[portal].published) return;
-      await this.store({...logins, [portal]: {username: login.username.trim(), password: login.password, ...(login.published ? {published: true} : {}), ...(login.host ? {host: login.host} : {})}});
+      await this.store({...logins, [portal]: {username: login.username.trim(), password: login.password, ...(login.published ? {published: true} : {}), ...(login.host ? {host: login.host} : {}), ...(login.owner ? {owner: login.owner} : {})}});
     });
   }
   remove(portal: Portal): Promise<void> {

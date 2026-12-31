@@ -53,7 +53,7 @@ function ConnectDialog({portal, onClose, onDone}: {portal: 'lms' | 'vitol'; onCl
     setBusy(true); setError('');
     const result = await connectPortal(portal, login, workspace);
     if (!result.ok) { setBusy(false); setError(result.message || `${name} is unavailable. Try again.`); return; }
-    if (data.get('remember')) await change(vault => vault.save(portal, login)).catch(() => {});
+    if (data.get('remember')) await change(vault => vault.save(portal, {...login, owner: currentUser?.studentId})).catch(() => {});
     await refreshData();
     onDone(`${name} connected.${portal === 'vitol' ? ' Sync it to read your quizzes.' : ''}`);
   };

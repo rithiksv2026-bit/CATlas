@@ -74,26 +74,34 @@ describe('course hub (fictional records only)', () => {
 
 describe('saved LMS and VITOL sign-ins', () => {
   const saved = (password: string) => vi.spyOn(CredentialVault.prototype, 'read').mockImplementation(async portal =>
-    portal === 'lms' ? {username: '99TST0001', password} : undefined);
+    portal === 'lms' ? {username: '99TST0001', password, owner: 'mine'} : undefined);
 
   it('signs in again without starting its own sync, and stops after a refused password', async () => {
     saved('refused-fixture');
     const api = vi.fn(async (_path: string, _options: RequestInit) => Response.json({success: false, error: 'AUTH_EXPIRED'}, {status: 401}));
     vi.stubGlobal('fetch', api);
-    await reconnectSaved(['lms', 'vitol'], true);
+    await reconnectSaved(['lms', 'vitol'], {studentId: 'mine', workspace: true});
     expect(api).toHaveBeenCalledOnce();
     expect(api.mock.calls[0]![0]).toBe('/api/sources/lms/connect');
     expect(JSON.parse(String(api.mock.calls[0]![1].body))).toEqual({username: '99TST0001', password: 'refused-fixture', sync: false});
-    await reconnectSaved(['lms'], true);
+    await reconnectSaved(['lms'], {studentId: 'mine', workspace: true});
     expect(api).toHaveBeenCalledOnce();
+  });
+
+  it('never uses a sign-in that another student saved in this browser', async () => {
+    saved('other-student-fixture');
+    const api = vi.fn();
+    vi.stubGlobal('fetch', api);
+    await reconnectSaved(['lms'], {studentId: 'someone-else', workspace: true});
+    expect(api).not.toHaveBeenCalled();
   });
 
   it('tries again later when the portal was only unavailable', async () => {
     saved('unavailable-fixture');
     const api = vi.fn(async () => Response.json({success: false}, {status: 502}));
     vi.stubGlobal('fetch', api);
-    await reconnectSaved(['lms'], false);
-    await reconnectSaved(['lms'], false);
+    await reconnectSaved(['lms'], {studentId: 'mine'});
+    await reconnectSaved(['lms'], {studentId: 'mine'});
     expect(api).toHaveBeenCalledTimes(2);
   });
 });

@@ -31,6 +31,11 @@ export const portalUrls = {
   vtopSignIn: 'https://vtopcc.vit.ac.in/vtop/open/page',
   lms: 'https://lms.vit.ac.in/my/',
 } as const;
+/** The portals' own sign-in pages. A form anywhere else, such as a file that a teacher uploaded to LMS, never gets the saved login. */
+export function isSignInPage(address: string) {
+  const {hostname, pathname, protocol} = new URL(address), source = sourceOf(hostname);
+  return protocol === 'https:' && !!source && (source === 'vtop' ? /^\/vtop\/login(?:\/|$)/ : /^\/login\/(?:index\.php)?$/).test(pathname);
+}
 export function sourceOf(host: string): Source | undefined {
   return host === 'vtopcc.vit.ac.in' ? 'vtop' : host === 'lms.vit.ac.in' ? 'lms' : /^vitolcc[12]?\.vit\.ac\.in$/.test(host) ? 'vitol' : undefined;
 }
