@@ -45,6 +45,14 @@ export function compatibleFaculty(a:string,b:string) {
   }
   return true;
 }
+/** Close enough to ask about: the names share a full part, and only one of them has other full parts, such as "Ramesh Kumar" and "RAMESH KUMAR S". */
+function maybeSameFaculty(a:string,b:string) {
+  const parts=(value:string)=>normalizeFaculty(value.replace(/^[^:]*:\s*/, '')).split(' ').filter(part=>part.length>=3);
+  const left=parts(a),right=parts(b);
+  const same=(one:string,other:string)=>one===other||oneLetterApart(one,other);
+  const unmatched=(names:string[],others:string[])=>names.filter(name=>!others.some(other=>same(name,other)));
+  return left.some(one=>one.length>=4&&right.some(other=>same(one,other))) && (!unmatched(left,right).length||!unmatched(right,left).length);
+}
 // Accept separators between the alphabetic prefix and numeric part, not fuzzy subject names.
 export function hasCode(title:string,raw:string){
   const code=normalize(raw);const parts=/^([A-Z]+)(\d+[A-Z]?)$/.exec(code);
@@ -65,6 +73,16 @@ export function courseCandidates(course: MoodleCourse, registrations: TimetableR
     return contains(title, normalize(registration.classId)) || hasCode(title, registration.courseCode) ||
       (courseTitle.length >= 8 && contains(title, courseTitle));
   });
+}
+
+/** The student's own classes that a portal course can belong to. Empty when VTOP has no such course, or the portal names only other teachers. */
+export function ownClasses(title:string, teachers:string[], registrations:TimetableRegistration[]) {
+  const rows=courseCandidates({id:0,fullname:title,shortname:''},registrations);
+  if(!teachers.length)return rows;
+  const taughtBy=(same:(a:string,b:string)=>boolean)=>rows.filter(row=>{const name=facultyName(row.faculty);return !!name&&teachers.some(teacher=>same(teacher,name));});
+  const exact=taughtBy(compatibleFaculty);
+  // A class without a teacher in VTOP cannot rule anyone out.
+  return exact.length?exact:[...taughtBy(maybeSameFaculty),...rows.filter(row=>!facultyName(row.faculty))];
 }
 
 /** One subject can have several classes, such as theory and lab. Keep a teacher, title or slot only when all of them agree. */

@@ -30,29 +30,39 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('course hub (fictional records only)', () => {
-  const waiting = {id: 'r1', source: 'lms', title: 'TEST1002 Synthetic Maths', teachers: ['Kavi Different'], reason: 'teacher_differs', suggestedClassIds: ['CH0002'], items: [{id: 'i1', title: 'DA 1'}]};
+  const waiting = {id: 'r1', source: 'lms', title: 'TEST1002 Synthetic Maths', teachers: ['Kavi Different', 'Omar Sample'], reason: 'teacher_missing', suggestedClassIds: ['CH0002'], items: [{id: 'i1', title: 'DA 1'}]};
 
-  it('asks once about a course VTOP does not confirm, and sends the chosen classes', async () => {
+  it('asks only about the VTOP teacher, and sends that class', async () => {
     state.app.review = [waiting];
     render(<ReviewTray/>);
-    expect((screen.getByRole('combobox', {name: 'Which of your courses is this?'}) as HTMLSelectElement).value).toBe('TEST1002');
-    fireEvent.click(screen.getByRole('button', {name: 'This is mine'}));
+    expect(screen.getByText('Omar Sample')).toBeDefined();
+    expect(document.body.textContent).not.toMatch(/Kavi Different|could not|not on your/);
+    fireEvent.click(screen.getByRole('button', {name: 'Yes'}));
     await waitFor(() => expect(state.app.decideCourse).toHaveBeenCalledWith('r1', 'trust', ['CH0002']));
-    await waitFor(() => expect((screen.getByRole('button', {name: 'Not mine'}) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', {name: 'Not mine'}));
+    await waitFor(() => expect((screen.getByRole('button', {name: 'No'}) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', {name: 'No'}));
     await waitFor(() => expect(state.app.decideCourse).toHaveBeenLastCalledWith('r1', 'ignore', undefined));
   });
 
-  it('does not guess a course when nothing on the timetable is close', () => {
-    state.app.review = [{...waiting, suggestedClassIds: [], reason: 'not_in_timetable'}];
+  it('offers each own teacher when theory and lab have different ones', async () => {
+    state.app.timetable.registrations.push(row('TEST1002', 'Synthetic Maths', 'CH0003', 'L1+L2', 'Nila Example'));
+    state.app.review = [{...waiting, suggestedClassIds: ['CH0002', 'CH0003']}];
     render(<ReviewTray/>);
-    expect((screen.getByRole('button', {name: 'This is mine'}) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', {name: 'Nila Example'}));
+    await waitFor(() => expect(state.app.decideCourse).toHaveBeenCalledWith('r1', 'trust', ['CH0003']));
+  });
+  it('asks for VTOP, not for a guess, before the first timetable', () => {
+    state.app.timetable = undefined;
+    state.app.review = [{...waiting, suggestedClassIds: [], reason: 'no_timetable'}];
+    render(<ReviewTray/>);
+    expect(screen.getByRole('heading', {name: 'Sync VTOP to sort these'})).toBeDefined();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('points to the waiting courses from Home', () => {
     state.app.review = [waiting];
     render(<DashboardScreen/>);
-    expect(screen.getByText('Is 1 course yours?')).toBeDefined();
+    expect(screen.getByText('Quick check for 1 course')).toBeDefined();
     expect(screen.getByRole('link', {name: 'Check'}).getAttribute('href')).toBe('/deadlines');
   });
 

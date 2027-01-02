@@ -49,10 +49,12 @@ describe('everything a teacher posts on LMS', () => {
     expect(data.getAllEvents('S').filter(item => item.arrivedAt).map(item => item.title)).toEqual(['DA 1']);
     expect(data.getAllNotifications('S')).toHaveLength(1);
   });
-  it('asks about files of an enrolled course whose teacher is spelled too differently, instead of dropping them', async () => {
-    const work = await shown(connected([{id: 7, fullname: 'TEST1001 Fictional Physics', teacher: 'Irene Somebody', items: [file(11, 'Notes')]}]));
-    expect(work.shown).toEqual([]);
-    expect(work.review.flatMap(course => course.items.map(item => item.title))).toEqual(['Notes']);
+  it('asks about files when the teacher name is close to VTOP, and leaves out other teachers', async () => {
+    const read = (teacher: string) => shown(connected([{id: 7, fullname: 'TEST1001 Fictional Physics', teacher, items: [file(11, 'Notes')]}]));
+    const close = await read('Iris Example Kumar');
+    expect(close.shown).toEqual([]);
+    expect(close.review.flatMap(course => course.items.map(item => item.title))).toEqual(['Notes']);
+    expect(await read('Irene Somebody')).toEqual({shown: [], review: []});
   });
   it('reads folders shown open on the page and files placed in a text block', () => {
     const html = `<ul><li id="section-1" class="section"><h3 class="sectionname">Unit 1</h3><ul>

@@ -292,8 +292,9 @@
   .dialog-body { padding: 14px 22px 22px; overflow-y: auto; }
 
   /* Review */
-  .review { display: grid; }
-  .review-item { display: grid; gap: 10px; padding: 18px 0; border-top: 1px solid var(--line); }
+  .review { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .review-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; padding: 18px 0; border-top: 1px solid var(--line); }
+  .review-item .btn { max-width: 100%; padding-block: 8px; white-space: normal; }
   .review-item:first-child { border-top: 0; padding-top: 4px; }
   .review-item ul { margin: 0; padding: 0; list-style: none; color: var(--ink-2); font-size: .8438rem; }
 

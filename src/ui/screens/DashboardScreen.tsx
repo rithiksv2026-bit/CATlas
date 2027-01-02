@@ -54,7 +54,7 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
     <div className="p-body">
       {(stops.length > 0 || courses.length > 0) && <PhoneWeek courses={courses} stops={stops}/>}
       {connected && <HomeAhead stops={stops}/>}
-      {review.length > 0 && <div className="notice"><p>{review.length === 1 ? 'Is 1 course' : `Are ${review.length} courses`} yours?</p><Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go></div>}
+      {review.length > 0 && <div className="notice"><p>Quick check for {review.length === 1 ? '1 course' : `${review.length} courses`}</p><Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go></div>}
       {connected && <TeacherPosts/>}
       {stops.length > 0 ? <section className="section" aria-labelledby="next-heading"><h2 id="next-heading">Coming up</h2><StopList stops={stops} arrived={arrived} first={5}/></section>
         : !connected && !isOffline && <div className="grid gap-3">
@@ -77,7 +77,7 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
       {onOpenVtop && <Button size="sm" variant="outline" onClick={onOpenVtop}>Check VTOP</Button>}
     </div>}
     {review.length > 0 && <div className="notice">
-      <p>{review.length === 1 ? 'Is 1 course' : `Are ${review.length} courses`} yours?</p>
+      <p>Quick check for {review.length === 1 ? '1 course' : `${review.length} courses`}</p>
       <Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go>
     </div>}
     {connected && <HomeAhead stops={stops}/>}
