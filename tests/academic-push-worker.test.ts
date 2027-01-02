@@ -16,7 +16,7 @@ describe('Academic push service worker',()=>{
     runInNewContext(readFileSync('scripts/offline-worker.js','utf8'),{
       self,URL,__CATALYST_BUILD__:'fixture',__CATALYST_RELEASE__:'fixture',__CATALYST_FILES__:[],
     });
-    for(const url of ['/assignments','/quizzes','/sources','/settings','https://foreign.example','//foreign.example']){
+    for(const url of ['/dashboard','/assignments','/quizzes','/sources','/settings','https://foreign.example','//foreign.example']){
       const expected=url.startsWith('/')&&!url.startsWith('//')?url:'/calendar';
       handlers.get('push')!({data:{json:()=>({title:'Academic alert',body:'Open CATlas',url})},waitUntil:()=>{}});
       expect(showNotification).toHaveBeenLastCalledWith('Academic alert',expect.objectContaining({data:{url:expected}}));
@@ -25,5 +25,7 @@ describe('Academic push service worker',()=>{
       await pending;
       expect(openWindow).toHaveBeenLastCalledWith('https://catlas.example'+expected);
     }
+    handlers.get('push')!({data:{json:()=>({title:'New from your teachers',body:'Course material was added in LMS.',url:'/dashboard',tag:'one',group:'catlas-uploads'})},waitUntil:()=>{}});
+    expect(showNotification).toHaveBeenLastCalledWith('New from your teachers',expect.objectContaining({tag:'catlas-uploads'}));
   });
 });

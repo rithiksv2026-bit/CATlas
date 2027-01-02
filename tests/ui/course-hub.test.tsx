@@ -68,7 +68,7 @@ describe('course hub (fictional records only)', () => {
   it('lists every VTOP course with its teacher and class times', () => {
     render(<CoursesScreen/>);
     const courses = within(screen.getByRole('region', {name: 'All courses'}));
-    expect(courses.getByRole('link', {name: 'Synthetic Systems'}).getAttribute('href')).toBe('/courses/TEST1001');
+    expect(courses.getByRole('link', {name: 'TEST1001 Synthetic Systems'}).getAttribute('href')).toBe('/courses/TEST1001');
     expect(courses.getByText('Iris Example')).toBeDefined();
     expect(courses.getAllByText(/^Mon.*8:00 am$/)).toHaveLength(1);
   });

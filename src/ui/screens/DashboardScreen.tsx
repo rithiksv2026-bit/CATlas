@@ -2,6 +2,7 @@ import React, {useMemo, useRef} from 'react';
 import eye from '../assets/cat-eye.webp';
 import {TeacherPosts} from '../components/Arrivals.js';
 import {Button} from '../components/Button.js';
+import {PushOffer} from '../components/ExamPushSettings.js';
 import {Go} from '../components/Go.js';
 import {HomeAhead} from '../components/HomeAhead.js';
 import {PhoneCourses, PhoneHero, PhoneWeek, usePhone} from '../components/Phone.js';
@@ -54,6 +55,7 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
     <div className="p-body">
       {(stops.length > 0 || courses.length > 0) && <PhoneWeek courses={courses} stops={stops}/>}
       {connected && <HomeAhead stops={stops} above={next}/>}
+      {connected && !isOffline && <PushOffer/>}
       {review.length > 0 && <div className="notice"><p>Quick check for {review.length === 1 ? '1 course' : `${review.length} courses`}</p><Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go></div>}
       {connected && <TeacherPosts/>}
       {stops.length > 0 ? stops.length > 1 && <section className="section" aria-labelledby="next-heading"><h2 id="next-heading">Coming up</h2><StopList stops={stops.slice(1)} arrived={arrived} first={4}/></section>
@@ -80,6 +82,7 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
       <p>Quick check for {review.length === 1 ? '1 course' : `${review.length} courses`}</p>
       <Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go>
     </div>}
+    {connected && !isOffline && <PushOffer/>}
     {connected && <HomeAhead stops={stops}/>}
     {connected && <TeacherPosts/>}
     {stops.length > 0 && <Runway stops={stops} arrived={arrived}/>}

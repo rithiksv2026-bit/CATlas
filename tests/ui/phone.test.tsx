@@ -93,6 +93,9 @@ describe('phone screens (fictional records only)', () => {
     render(<CoursesScreen/>);
     const row = within(screen.getByRole('region', {name: 'All courses'})).getByRole('link', {name: /Synthetic Systems/});
     expect(row.getAttribute('href')).toBe('/courses/TEST1001');
+    expect(row.querySelector('strong')?.textContent).toBe('TEST1001 Synthetic Systems');
+    expect(row.querySelector('strong .sr-only')?.textContent).toBe(' Synthetic Systems');
+    expect(within(row).getByText('Iris Example')).toBeDefined();
   });
   it('marks a notification read when its row is opened', () => {
     state.app.notifications = [{id: 'n1', eventId: 'exam', notificationType: 'new_event', title: 'New CAT', body: 'CAT 1', isRead: false, createdAt: '2027-01-04T03:00:00Z'}];

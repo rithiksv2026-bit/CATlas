@@ -2,7 +2,7 @@ const cacheName = 'catalyst-shell-' + __CATALYST_BUILD__;
 const appFiles = new Set(__CATALYST_FILES__);
 const release = __CATALYST_RELEASE__;
 const shellPrefix = 'catalyst-shell-';
-const pushDestinations = new Set(['/settings','/calendar','/assignments','/quizzes','/sources','/updates']);
+const pushDestinations = new Set(['/dashboard','/settings','/calendar','/assignments','/quizzes','/sources','/updates']);
 const safePushDestination = value => typeof value === 'string' && pushDestinations.has(value) ? value : '/calendar';
 
 self.addEventListener('push', event => {
@@ -10,7 +10,7 @@ self.addEventListener('push', event => {
   try { message = event.data?.json(); } catch { return; }
   if (typeof message?.title !== 'string' || typeof message.body !== 'string') return;
   event.waitUntil(self.registration.showNotification(message.title,{
-    body:message.body, tag:message.tag, icon:'/icons/catlas-eye-192.png', badge:'/icons/catlas-eye-badge.png',
+    body:message.body, tag:message.group || message.tag, icon:'/icons/catlas-eye-192.png', badge:'/icons/catlas-eye-badge.png',
     data:{url:safePushDestination(message.url)},
   }));
 });

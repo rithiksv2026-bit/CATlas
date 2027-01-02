@@ -15,7 +15,8 @@ function deviceAction(endpoint: string, action: 'status' | 'disable' | 'test') {
   });
 }
 
-export function ExamPushSettings() {
+/** `offer` stops before asking the server when this browser is already subscribed. */
+function useExamPush(offer = false) {
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const [registration, setRegistration] = useState<ServiceWorkerRegistration>();
   const [existingSubscription, setExistingSubscription] = useState<PushSubscription>();
@@ -37,6 +38,7 @@ export function ExamPushSettings() {
     let active = true;
     void (async () => {
       try {
+        if (offer && await currentExamSubscription()) { if (active) setEnabled(true); return; }
         const [response, worker] = await Promise.all([fetch('/api/exam-push'), navigator.serviceWorker.getRegistration()]);
         if (!response.ok) throw new Error();
         const {publicKey} = await response.json();
@@ -56,7 +58,7 @@ export function ExamPushSettings() {
       }
     })();
     return () => { active = false; };
-  }, [supported]);
+  }, [supported, offer]);
 
   const enable = async () => {
     if (!registration || !key) return;
@@ -72,7 +74,7 @@ export function ExamPushSettings() {
       });
       if (!response.ok) throw new Error();
       setExistingSubscription(subscription); setEnabled(true); setAcademic(true);
-      setMessage('Academic notifications are on for this device.');
+      setMessage('Notifications are on for this device.');
     } catch {
       setMessage(Notification.permission === 'denied' ? 'Allow notifications for CATlas in your device or browser settings.'
         : 'Could not enable notifications. Try again.');
@@ -124,19 +126,46 @@ export function ExamPushSettings() {
     finally { setBusy(false); }
   };
 
+  return {supported, key, enabled, academic, loading, busy, message, preferences, setPreferences, enable, savePreferences, update};
+}
+
+const OFFER_KEY = 'catlas-push-offer';
+const offerClosed = () => { try { return localStorage.getItem(OFFER_KEY) === 'closed'; } catch { return false; } };
+
+/** Home asks once. Nothing is shown when notifications are on, blocked or not possible here. */
+export function PushOffer() {
+  const [closed, setClosed] = useState(offerClosed);
+  return closed || !('Notification' in window) || Notification.permission === 'denied' ? null
+    : <PushOfferCard close={() => { try { localStorage.setItem(OFFER_KEY, 'closed'); } catch { /* Asked again next time. */ } setClosed(true); }}/>;
+}
+
+function PushOfferCard({close}: {close: () => void}) {
+  const {key, enabled, busy, message, enable} = useExamPush(true);
+  if (enabled ? !message : !key) return null;
+  return <div className="notice push-offer">
+    <p role="status">{message || 'Get a reminder before exams, deadlines and quizzes, even when CATlas is closed.'}</p>
+    {!enabled && <div className="actions">
+      <Button size="sm" disabled={busy} onClick={() => void enable()}>Turn on</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={close}>Not now</Button>
+    </div>}
+  </div>;
+}
+
+export function ExamPushSettings() {
+  const {supported, key, enabled, academic, loading, busy, message, preferences, setPreferences, enable, savePreferences, update} = useExamPush();
   return <section className="band" aria-labelledby="exam-push-heading">
     <div className="band-head">
-      <h2 id="exam-push-heading">Academic notifications</h2>
+      <h2 id="exam-push-heading">Notifications</h2>
       <p>Exam and deadline reminders, even when CATlas is closed. New uploads are announced after a sync.</p>
     </div>
     <div className="band-body">
       <div className="card u-card-stack">
         {supported ? <div className="actions">
           {enabled ? <>
-            {!academic && <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Enable all academic notifications</Button>}
+            {!academic && <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Turn on all notifications</Button>}
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void update('test')}>Send test notification</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void update('disable')}>Turn off on this device</Button>
-          </> : <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Enable academic notifications</Button>}
+          </> : <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Turn on notifications</Button>}
         </div> : <p className="u-status prose">On iPhone, add CATlas to your Home Screen and open it from there first.</p>}
         {enabled && academic && <fieldset disabled={busy} className="grid gap-3 u-divider border-0 p-0 m-0">
           <legend className="font-semibold mb-1">Notification preferences</legend>

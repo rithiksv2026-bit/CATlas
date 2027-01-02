@@ -114,8 +114,9 @@
   /* A room and seat must never be cut off. They move to their own line instead. */
   .p-main > span:has(> .p-place) { white-space: normal; }
   .p-place { display: inline-block; }
-  .p-home .notice { flex-wrap: nowrap; }
+  .p-home .notice:not(.push-offer) { flex-wrap: nowrap; }
   .p-home .notice > p:first-child { flex: 1 1 0; }
+  .p-home .push-offer > p:first-child { flex-basis: 100%; }
   #arrivals-heading { scroll-margin-top: calc(76px + env(safe-area-inset-top)); }
   .app[data-shell] .check { padding-block: 6px; }
   .input { min-height: 52px; border-radius: 16px; }
