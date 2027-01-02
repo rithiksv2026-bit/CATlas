@@ -1,12 +1,14 @@
-import React, {useState, useSyncExternalStore} from 'react';
+import React, {useId, useState, useSyncExternalStore} from 'react';
 import {BookOpen, ChevronRight, ClipboardCheck, ClipboardList, FileText, Folder, Link2, ListChecks} from 'lucide-react';
 import {DAYS, type Day} from '../../domain/vitSlots.js';
 import {arrivalType} from '../arrivals.js';
+import {getExamTiming} from '../../domain/examVisibility.js';
 import {clock, examName, initials, type Course} from '../courses.js';
 import {formatRelativeAge, safeHref} from '../format.js';
-import {dayDistance, istDay, type Line, type Stop} from '../timeline.js';
+import {dayDistance, dayName, istDay, type Line, type Stop} from '../timeline.js';
 import type {CanonicalEvent} from '../types.js';
 import {StatusBadge} from './Badge.js';
+import {StudyProgress} from './StudyList.js';
 import {Go} from './Go.js';
 
 /* The phone has its own layouts, not a narrower laptop page. They share data and links with the laptop screens. */
@@ -22,6 +24,7 @@ export const usePhone = () => useSyncExternalStore(watch, () => window.matchMedi
 const DAY = 86_400_000;
 const on = (day: string, options: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {...options, timeZone: 'Asia/Kolkata'});
 const courseOf = ({event}: Stop) => event.courseTitle || (event.courseCode === 'UNKNOWN' ? '' : event.courseCode);
+const placeOf = ({event}: Stop) => event.venue ? `${event.venue}${event.seatNo ? `, seat ${event.seatNo}` : ''}` : '';
 const nameOf = (stop: Stop) => stop.line === 'vtop' ? examName(stop.event) : stop.event.title;
 
 /** The time left, as a number and its unit. */
@@ -43,15 +46,15 @@ function StopLink({stop, children, ...props}: {stop: Stop} & React.AnchorHTMLAtt
 
 /** Work in the order it arrives. The time left is the largest thing in each row. */
 export function PhoneStops({stops, first = 8, arrived}: {stops: Stop[]; first?: number; arrived?: Set<string>}) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), ids = useId();
   return <div className="p-stack">
     <ul className="p-list">{(all ? stops : stops.slice(0, first)).map(stop => {
-      const [number, unit] = timeLeft(stop);
+      const [number, unit] = timeLeft(stop), id = `${ids}${stop.event.id}`, opens = stop.line !== 'vtop' && safeHref(stop.event.submissionUrl);
       return <li key={stop.event.id} data-event-id={stop.event.id}>
-        <StopLink stop={stop} className="p-item" data-new={arrived?.has(stop.event.id) || undefined}>
+        <StopLink stop={stop} className="p-item" aria-labelledby={id} aria-describedby={`${id}-course ${id}-when`} data-new={arrived?.has(stop.event.id) || undefined}>
           <span className="p-left" data-line={stop.line}>{number && <b>{number}</b>}<small>{unit}</small></span>
-          <span className="p-main"><strong>{nameOf(stop)}</strong><span>{courseOf(stop)}</span></span>
-          <span className="p-end"><b>{on(stop.day, {weekday: 'short', day: 'numeric', month: 'short'})}</b><span>{stop.clock ?? 'All day'}</span></span>
+          <span className="p-main"><strong id={id}>{nameOf(stop)}{opens && <span className="sr-only"> opens {stop.line.toUpperCase()}</span>}</strong><span id={`${id}-course`}>{[courseOf(stop), placeOf(stop)].filter(Boolean).join(', ')}</span></span>
+          <span className="p-end" id={`${id}-when`}><b>{on(stop.day, {weekday: 'short', day: 'numeric', month: 'short'})}</b><span>{stop.verb === 'opens' ? 'Opens ' : ''}{stop.clock ?? 'All day'}</span></span>
         </StopLink>
       </li>;
     })}</ul>
@@ -67,11 +70,12 @@ export function PhoneTickets({exams, oneCourse = false}: {exams: CanonicalEvent[
       <span className="p-date">{exam.startsOn ? <><b>{on(exam.startsOn, {day: 'numeric'})}</b>{on(exam.startsOn, {month: 'short'})}</> : <b>?</b>}</span>
       <span className="p-main"><strong>{oneCourse ? examName(exam) : exam.courseTitle || exam.title}</strong>
         <span>{exam.startsOn ? on(exam.startsOn, {weekday: 'long'}) : 'Date not published'}{days !== undefined && days >= 0 ? `, ${days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}` : ''}</span>
-        {exam.status === 'cancelled' ? <StatusBadge status="cancelled"/> : exam.status === 'moved' ? <StatusBadge status="rescheduled"/> : exam.status === 'unconfirmed_missing' ? <span className="tag" data-tone="warn">Missing from VTOP</span> : null}</span>
+        {exam.status === 'cancelled' ? <StatusBadge status="cancelled"/> : getExamTiming(exam) === 'active' ? <span className="tag" data-tone="info">Under way</span> : exam.status === 'moved' ? <StatusBadge status="rescheduled"/> : exam.status === 'unconfirmed_missing' ? <span className="tag" data-tone="warn">Missing from VTOP</span> : null}</span>
       <span className="p-stub">
         <span><small>Time</small>{clock(exam.startsAt) ?? <i>Not yet</i>}</span>
         <span><small>Room</small>{exam.venue || <i>Not yet</i>}</span>
         <span><small>Seat</small>{exam.seatNo || <i>Not yet</i>}</span>
+        <span className="p-revised only-wide"><StudyProgress exam={exam} bar/></span>
       </span>
     </Go></li>;
   })}</ul>;
@@ -90,7 +94,7 @@ export function PhoneDay({courses, day, stops = []}: {courses: Course[]; day: Da
       const Icon = LINE_ICON[stop.line];
       return {key: stop.event.id, sort: stop.clock ? new Date(stop.at).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit'}) : '00:00', node: <StopLink className="p-step" stop={stop}>
         <time>{stop.clock ?? 'All day'}</time><span className="p-node" data-line={stop.line}><Icon size={17} aria-hidden="true"/></span>
-        <span className="p-main"><strong>{nameOf(stop)}</strong><span>{stop.line === 'vtop' && stop.event.venue ? `${stop.event.venue}${stop.event.seatNo ? `, seat ${stop.event.seatNo}` : ''}` : courseOf(stop)}</span></span></StopLink>};
+        <span className="p-main"><strong>{nameOf(stop)}</strong><span>{(stop.line === 'vtop' && placeOf(stop)) || courseOf(stop)}</span></span></StopLink>};
     }),
   ].sort((a, b) => a.sort.localeCompare(b.sort));
   return items.length ? <ol className="p-line">{items.map(item => <li key={item.key}>{item.node}</li>)}</ol> : <p className="p-free">Nothing planned</p>;
@@ -129,6 +133,24 @@ export function PhoneCourses({courses}: {courses: Course[]}) {
   </Go></li>)}</ul>;
 }
 
+/** "Mon, Wed 10:45 am" for meetings that share a time. */
+function times(course: Course) {
+  const byTime = new Map<string, string[]>();
+  for (const {day, startsAt} of course.meetings) byTime.set(startsAt, [...byTime.get(startsAt) ?? [], day]);
+  return [...byTime].map(([start, days]) => `${days.join(', ')} ${clock(start)}`);
+}
+
+/** The same courses with room to spare: when they meet, and what is next. */
+export function CourseCards({courses}: {courses: Course[]}) {
+  const ids = useId();
+  return <ul className="course-cards">{courses.map((course, index) => <li key={course.code}><Go className="course-card" aria-labelledby={ids + course.code} aria-describedby={`${ids}${course.code}-more`} to="course-detail" params={{courseCode: course.code}}>
+    <span className="p-mono" data-shade={index % 6} aria-hidden="true">{initials(course.title, course.code).slice(0, 3)}</span>
+    <span className="p-main"><strong id={ids + course.code}>{course.title}</strong><span>{course.teachers.join(', ') || course.code}</span></span>
+    <span className="course-times">{times(course).map(time => <span key={time}>{time}</span>)}</span>
+    <span className="course-next" id={`${ids}${course.code}-more`} data-line={course.next?.line}>{course.next ? <><b>{nameOf(course.next)}</b> {course.next.verb} {dayName(course.next.day)}</> : 'Nothing due'}</span>
+  </Go></li>)}</ul>;
+}
+
 const FILE_ICON: Record<string, typeof FileText> = {Folder, Link: Link2, Book: BookOpen};
 export function PhoneFiles({files}: {files: CanonicalEvent[]}) {
   return <ul className="p-list">{files.map(file => {
@@ -142,7 +164,7 @@ export function PhoneFiles({files}: {files: CanonicalEvent[]}) {
 /** The first thing on Home: how long is left, and for what. */
 export function PhoneHero({eye, next, empty}: {eye: string; next?: Stop; empty: string}) {
   const [number, unit] = next ? timeLeft(next) : ['', ''];
-  const where = next?.line === 'vtop' && next.event.venue ? `${next.event.venue}${next.event.seatNo ? `, seat ${next.event.seatNo}` : ''}` : '';
+  const where = next?.line === 'vtop' ? placeOf(next) : '';
   return <header className="p-hero">
     <img src={eye} alt="" width="2048" height="1152"/>
     {next ? <StopLink stop={next} className="p-hero-text">

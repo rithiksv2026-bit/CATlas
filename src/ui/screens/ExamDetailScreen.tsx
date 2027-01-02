@@ -32,11 +32,11 @@ export function ExamDetailScreen() {
   const onTimetable = timetable?.registrations.some(row => row.courseCode === exam.courseCode);
   return <div className="page exam-page">
     {back}
-    <header className="page-head"><div>
+    <header className="page-head"><div className="course-head">{exam.startsOn && <span className="p-date only-wide" aria-hidden="true"><b>{Number(exam.startsOn.slice(8))}</b>{starts?.toLocaleDateString('en-IN', {month: 'short', timeZone: 'UTC'})}</span>}<div>
       <h1>{examName(exam)}{exam.courseTitle && exam.courseTitle !== exam.title ? `, ${exam.courseTitle}` : ''}</h1>
       <p>{onTimetable ? <Go className="link" to="course-detail" params={{courseCode: exam.courseCode}}>{exam.courseCode}</Go> : exam.courseCode}
         {exam.startsOn && !over && exam.status !== 'cancelled' ? `, ${daysAway(exam.startsOn).toLowerCase()}` : ''}</p>
-    </div>{status && <StatusBadge status={status}/>}</header>
+    </div></div>{status && <StatusBadge status={status}/>}</header>
     {exam.status === 'cancelled' && exam.cancellationReason && <p className="notice" data-tone="bad">{exam.cancellationReason}</p>}
     <section aria-label="Exam schedule"><dl className="facts">
       <div><dt>Date</dt><dd>{starts && Number.isFinite(starts.getTime()) ? <time dateTime={exam.startsOn}>{dateFormat.format(starts)}</time> : 'Not published'}</dd></div>
@@ -51,13 +51,13 @@ export function ExamDetailScreen() {
           <h2 id="seating-heading">Room and seat</h2>
           {exam.venue || exam.seatLocation || exam.seatNo
             ? <SeatingCard key={exam.id} venue={exam.venue || 'Not published'} row={exam.seatLocation || 'Not published'} seatNo={exam.seatNo || 'Not published'}
-              reportingTime={reporting} examSlot={exam.slot} session={exam.examSession ? publishedExamSession(exam.examSession) : undefined}/>
+              reportingTime={reporting} examSlot={exam.slot}/>
             : <p className="muted">VTOP has not published a room or seat yet. Sync again closer to the exam.</p>}
         </section>
-        <section className="section" aria-labelledby="exam-history">
+        {recorded.length > 0 && <section className="section" aria-labelledby="exam-history">
           <h2 id="exam-history">Changes</h2>
-          {recorded.length ? <DiffViewer changes={recorded}/> : <p className="muted">Nothing has changed since CATlas first saw this exam.</p>}
-        </section>
+          <DiffViewer changes={recorded}/>
+        </section>}
       </div>
     </div>
   </div>;

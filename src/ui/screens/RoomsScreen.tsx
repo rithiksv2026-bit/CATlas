@@ -1,6 +1,7 @@
 import React, {useId, useState} from 'react';
 import classroomBuddy from '../assets/classroom-buddy.jpg';
-import {Link2, Plus} from 'lucide-react';
+import {ChevronRight, Link2, Plus} from 'lucide-react';
+import {initials} from '../courses.js';
 import {useApp} from '../context/AppContext.js';
 import {Go} from '../components/Go.js';
 import {Modal} from '../components/Modal.js';
@@ -64,40 +65,35 @@ export function RoomsScreen() {
         </div>
       )}
       {!classroomsLoading && !rooms.length && (
-        <div className="empty">
+        <div className="card u-rooms-empty">
+          <div className="classroom-tips-portrait">
+            <img src={classroomBuddy} alt="Happy golden retriever smiling at you" width={590} height={428} decoding="async"/>
+          </div>
+          <div className="classroom-tips-copy">
           <p>Create a group or join with an invite.</p>
+          <ol className="u-step-tiles" aria-label="Classroom tips">
+            <li><span className="u-step-num" aria-hidden="true">1</span><span>Create a group or join one.</span></li>
+            <li><span className="u-step-num" aria-hidden="true">2</span><span>Share the invite with your class.</span></li>
+            <li><span className="u-step-num" aria-hidden="true">3</span><span>Add deadlines everyone can see.</span></li>
+          </ol>
+          </div>
         </div>
       )}
-      {rooms.length > 0 && <ul className="rows">
-        {rooms.map(room => (
-          <li key={room.id} className="row" style={{gridTemplateColumns: 'minmax(0, 1fr) auto'}}>
-            <div>
-              <Go className="row-title" to="room-detail" params={{roomId: room.id}}>{room.name}</Go>
-              <p className="row-sub">
-                {room.memberCount} {room.memberCount === 1 ? 'member' : 'members'}{room.courseCode ? `, ${room.courseCode}` : ''}
-              </p>
-            </div>
-            <div className="row-side">
-              <Go className="link small" to="room-detail" params={{roomId: room.id}}>Open</Go>
-            </div>
+      {rooms.length > 0 && <ul className="p-list">
+        {rooms.map((room, index) => (
+          <li key={room.id}>
+            <Go className="p-item" to="room-detail" params={{roomId: room.id}}>
+              <span className="p-mono" data-shade={index % 6} aria-hidden="true">{initials(room.name, room.courseCode).slice(0, 3)}</span>
+              <span className="p-main">
+                <strong>{room.name}</strong>
+                <span>{room.memberCount} {room.memberCount === 1 ? 'member' : 'members'}{room.courseCode ? `, ${room.courseCode}` : ''}</span>
+              </span>
+              <ChevronRight className="p-go" size={18} aria-hidden="true"/>
+            </Go>
           </li>
         ))}
       </ul>}
     </section>
-
-    {!classroomsLoading && !rooms.length && <section className="panel tips-layout" aria-labelledby="tips-title">
-      <div className="classroom-tips-portrait">
-        <img src={classroomBuddy} alt="Happy golden retriever smiling at you" width={590} height={428} decoding="async"/>
-      </div>
-      <div className="classroom-tips-copy">
-        <h2 id="tips-title">Classroom tips</h2>
-        <ol className="steps">
-          <li>Create a group or join one.</li>
-          <li>Share the invite with your class.</li>
-          <li>Add deadlines everyone can see.</li>
-        </ol>
-      </div>
-    </section>}
 
     <Modal isOpen={dialog !== null} onClose={() => { if (!busy) setDialog(null); }} closeDisabled={busy} title={creating ? 'Create a class group' : 'Join a class group'}>
       {dialog && <form key={dialog} className="grid gap-4" onSubmit={event => void submit(event, dialog)}>

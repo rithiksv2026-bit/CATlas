@@ -58,7 +58,6 @@ export function ArrivalAnnouncement() {
     <div role="status">
       <h2>{only ? only.title : `${fresh.length} new uploads`}</h2>
       <p>{only ? `New ${arrivalType(only).toLowerCase()} in ${courses[0] ?? 'LMS'}` : courses.length > 2 ? `In ${courses.slice(0, 2).join(', ')} and ${courses.length - 2} more` : `In ${courses.join(' and ')}`}</p>
-      {!only && <ul>{fresh.slice(0, 3).map(item => <li key={item.id}>{item.title}</li>)}{fresh.length > 3 && <li>and {fresh.length - 3} more</li>}</ul>}
     </div>
     <div className="actions">
       {href && <a className="btn" data-variant="primary" href={href} target="_blank" rel="noopener noreferrer" onClick={close}>Open in {only!.origin === 'vitol' ? 'VITOL' : 'LMS'}</a>}

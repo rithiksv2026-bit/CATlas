@@ -10,7 +10,7 @@ import { Modal } from '../components/Modal.js';
 import { PlannerEventForm } from '../components/PlannerEventForm.js';
 import type { PersonalEvent } from '../../domain/classrooms.js';
 import { getExamTiming, isVisibleOfficialExam } from '../../domain/examVisibility.js';
-import { clock } from '../courses.js';
+import { clock, initials } from '../courses.js';
 import { mergeCalendarGroups, type AcademicCalendarEntry, type AcademicCalendarEventType } from '../types.js';
 
 const views = ['Month', 'Week', 'Agenda'] as const;
@@ -68,7 +68,7 @@ function desktopBadgeLabel(dayType: DayType, acalEntries: AcademicCalendarEntry[
 }
 
 type CalendarItem = {
-  id: string; title: string; detail?: string; origin: string; date: string; time?: string; label: string;
+  id: string; title: string; /** What fits in a day of the grid. */ short?: string; detail?: string; origin: string; date: string; time?: string; label: string;
   roomId?: string; link?: string; notes?: string; past?: boolean;
   academicType?: DayType;
 };
@@ -142,12 +142,12 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
     const date = (due && istDate.format(due)) || event.startsOn || (validInstant && istDate.format(validInstant)) || event.calendarDate;
     if (!date) return [];
     const labelParts = [
-      event.origin.toUpperCase(),
-      event.courseCode || undefined,
+      event.courseTitle || event.courseCode || event.origin.toUpperCase(),
       event.calendarDate && !event.dueAt && !event.startsAt ? 'Time not published' : undefined,
     ].filter(Boolean);
     return [{
       id: event.id, title: event.title, origin: event.origin, date,
+      short: event.origin === 'vtop' ? `${initials(event.courseTitle, event.courseCode)} ${event.title}` : undefined,
       time: (due && clockLabel.format(due)) || event.startsAt || (validInstant && clockLabel.format(validInstant)),
       label: labelParts.join(', '),
       link: event.origin === 'lms' || event.origin === 'vitol' ? event.submissionUrl : undefined,
@@ -294,7 +294,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
           event.past ? (event.origin === 'vtop' ? 'Past exam' : 'Past') : undefined,
         ].filter(Boolean);
         return (
-          <li key={event.id} className="row" data-event-id={event.id} data-past={event.past || undefined} data-done={event.past || undefined} data-academic-type={event.academicType}>
+          <li key={event.id} className="row" data-line={event.origin} data-event-id={event.id} data-past={event.past || undefined} data-done={event.past || undefined} data-academic-type={event.academicType}>
             <span className="row-time">{event.time ? clock(event.time) : ['vtop', 'lms', 'vitol'].includes(event.origin) ? 'No time yet' : 'All day'}</span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline gap-2">
@@ -397,7 +397,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
       <div className="cal-filters flex flex-wrap items-center justify-between gap-3" data-open={filtering || undefined}>
         <div className="filters" role="group" aria-label="Filter by source">
           {sources.map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={source === value} onClick={() => setSource(value)}>
+            <button key={value} type="button" data-line={value === 'all' ? undefined : value} aria-pressed={source === value} onClick={() => setSource(value)}>
               {label}
             </button>
           ))}
@@ -420,18 +420,21 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
       </div>
 
       {view === 'Agenda' ? (() => {
-        const sortedDates = [...byDate.keys()].sort();
+        // A teaching day with nothing to add is only listed when the academic calendar itself was asked for.
+        const plain = (item: CalendarItem) => source !== 'academic' && !item.detail && (item.academicType === 'instructional' || item.academicType === 'no_instructional') && item.title === academicTypeLabels[item.academicType];
+        const listed = (date: string) => byDate.get(date)!.filter(item => !plain(item));
+        const sortedDates = [...byDate.keys()].filter(date => listed(date).length > 0).sort();
         const upcomingDates = sortedDates.filter(date => date >= today);
         const earlierDates = sortedDates.filter(date => date < today).reverse();
         return (
           <div key={`${view}-${source}`} className="stack">
-            {byDate.size === 0 && <div className="empty"><p>{emptyMessage}</p></div>}
+            {sortedDates.length === 0 && <div className="empty"><p>{emptyMessage}</p></div>}
             {upcomingDates.length > 0 && (
               <div>
                 {upcomingDates.map(date => (
                   <div key={date} className="day">
                     <h2 className="day-name"><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h2>
-                    {renderEvents(byDate.get(date)!)}
+                    {renderEvents(listed(date))}
                   </div>
                 ))}
               </div>
@@ -443,7 +446,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
                   {earlierDates.map(date => (
                     <div key={date} className="day">
                       <h3 className="day-name"><time dateTime={date}>{dayLabel.format(asDate(date))}</time></h3>
-                      {renderEvents(byDate.get(date)!)}
+                      {renderEvents(listed(date))}
                     </div>
                   ))}
                 </div>
@@ -453,7 +456,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
         );
       })() : (
         <div className="cal-layout">
-          <section ref={dateGrid} className="cal-grid" aria-label={view === 'Week' ? 'Week dates' : 'Month dates'}>
+          <section ref={dateGrid} className="cal-grid" data-view={view} aria-label={view === 'Week' ? 'Week dates' : 'Month dates'}>
             <div className="cal-head" aria-hidden="true">
               {weekdays.map(weekday => <span key={weekday}>{weekday}</span>)}
             </div>
@@ -465,7 +468,13 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
                 const dayType = dayTypeByDate.get(key);
                 const acalEntries = (source === 'all' || source === 'academic') ? (academicByDate.get(key) ?? []) : [];
                 const marks = items.filter(ev => ev.origin !== 'academic');
-                const visibleMarks = marks.length > 0 ? marks : items;
+                // Ordinary teaching days would fill every cell, so the grid names only what is different about a day.
+                const visibleMarks = source === 'academic' ? items : marks.length > 0 ? marks : items.filter(ev => ev.academicType === 'other');
+                const weekend = date.getUTCDay() % 6 === 0;
+                const dayNote = source === 'academic' || !dayType ? undefined
+                  : dayType === 'holiday' ? acalEntries.find(entry => entry.type === 'holiday')?.title
+                  : dayType === 'exam' && !marks.some(ev => ev.origin === 'vtop') ? desktopBadgeLabel(dayType, acalEntries)
+                  : dayType === 'no_instructional' && !weekend ? 'No classes' : undefined;
                 return (
                   <button key={key} type="button" className="cal-cell"
                     aria-label={'Inspect ' + key + (items.length ? ', ' + items.length + (items.length === 1 ? ' event' : ' events') : '')}
@@ -478,20 +487,20 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
                     <span className="cal-top">
                       <span className="cal-num">{date.getUTCDate()}</span>
                     </span>
-                    {dayType && dayType !== 'instructional' && (
+                    {dayNote && (
                       <span className="cal-type" data-day-type={dayType} aria-hidden="true">
-                        {desktopBadgeLabel(dayType, acalEntries)}
+                        {dayNote}
                       </span>
                     )}
                     {visibleMarks.length > 0 && (
                       <span className="cal-marks" aria-hidden="true">
-                        {visibleMarks.slice(0, 3).map(event => (
+                        {visibleMarks.slice(0, view === 'Week' ? 8 : 3).map(event => (
                           <span className="cal-mark" key={event.id} title={event.title}
                             data-line={event.origin} data-past={event.past || undefined}>
-                            {event.title}
+                            {event.short ?? event.title}
                           </span>
                         ))}
-                        {visibleMarks.length > 3 && <span className="cal-more">{'+' + (visibleMarks.length - 3)}</span>}
+                        {visibleMarks.length > (view === 'Week' ? 8 : 3) && <span className="cal-more">{'+' + (visibleMarks.length - (view === 'Week' ? 8 : 3))}</span>}
                       </span>
                     )}
                   </button>

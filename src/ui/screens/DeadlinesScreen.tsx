@@ -1,4 +1,5 @@
 import React from 'react';
+import {ClipboardCheck, ListChecks} from 'lucide-react';
 import {Go} from '../components/Go.js';
 import {ReviewTray} from '../components/ReviewTray.js';
 import {StopList} from '../components/StopList.js';
@@ -17,13 +18,12 @@ function statusNote(name: string, report?: SourceStatusReport) {
 }
 
 function WorkRows({items}: {items: CanonicalEvent[]}) {
-  return <ul className="rows">{items.map(event => {
+  return <ul className="p-list">{items.map(event => {
     const href = safeHref(event.submissionUrl), when = event.dueAt ? formatIstDateTime(event.dueAt) : event.calendarDate ?? event.startsOn;
-    return <li key={event.id} className="row" style={{gridTemplateColumns: 'minmax(0, 1fr) auto'}} data-event-id={event.id} data-done>
-      <div>{href ? <a className="row-title" href={href} target="_blank" rel="noopener noreferrer">{event.title}</a> : <span className="row-title">{event.title}</span>}
-        <p className="row-sub">{event.courseTitle || event.courseCode}</p></div>
-      <span className="row-time">{when ?? 'No date published'}</span>
-    </li>;
+    const body = <><span className="p-icon" data-line={event.origin}>{event.origin === 'vitol' ? <ListChecks size={20} aria-hidden="true"/> : <ClipboardCheck size={20} aria-hidden="true"/>}</span>
+      <span className="p-main"><strong>{event.title}</strong><span>{event.courseTitle || event.courseCode}</span></span>
+      <span className="p-end">{when ?? 'No date published'}</span></>;
+    return <li key={event.id} data-event-id={event.id}>{href ? <a className="p-item p-old" href={href} target="_blank" rel="noopener noreferrer">{body}</a> : <div className="p-item p-old">{body}</div>}</li>;
   })}</ul>;
 }
 
@@ -45,10 +45,10 @@ export function DeadlinesScreen({source: asked}: {source?: 'lms' | 'vitol'}) {
       {item.name} {item.what}<span className="num">{stops.filter(stop => stop.line === item.source).length + review.filter(course => course.source === item.source).length || ''}</span>
     </Go>)}</nav>
     {note && <div className="notice" data-tone={report?.isConfigured ? 'warn' : undefined} role="status"><p>{note}</p><Go className="link" to="sources">Open Sources</Go></div>}
-    <ReviewTray source={asked}/>
     <section className="section" aria-label={`Upcoming ${tab.what}`}>
-      {ahead.length ? <StopList stops={ahead} showSource={false}/> : !note && <div className="empty"><p>{report?.lastSuccessfulSyncAt ? `No ${tab.what} due.` : `Sync ${tab.name} to check for ${tab.what}.`}</p></div>}
+      {ahead.length ? <StopList stops={ahead}/> : !note && <div className="empty"><p>{report?.lastSuccessfulSyncAt ? `No ${tab.what} due.` : `Sync ${tab.name} to check for ${tab.what}.`}</p></div>}
     </section>
+    <ReviewTray source={asked}/>
     {([['No date published', undated], ['Past their deadline', passed], ['Finished', finished]] as const).map(([name, items]) => items.length > 0 &&
       <section key={name} className="section" aria-label={name}><details open={name === 'No date published'}><summary className="font-semibold">{name} <span className="faint num">{items.length}</span></summary><WorkRows items={items}/></details></section>)}
   </div>;

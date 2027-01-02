@@ -6,9 +6,6 @@
   html { overscroll-behavior-y: none; }
   body { font-size: 1rem; }
   a, button, summary, input, label { -webkit-tap-highlight-color: transparent; }
-  [data-line=vtop] { --c: var(--vtop); --c-soft: var(--vtop-soft); }
-  [data-line=lms] { --c: var(--lms); --c-soft: var(--lms-soft); }
-  [data-line=vitol] { --c: var(--vitol); --c-soft: var(--vitol-soft); }
 
   /* Bar: a large title below it shrinks into it on the way down */
   .app[data-shell] .chrome { position: fixed; inset: 0 0 auto; gap: 8px; min-height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 16px 0; background: none; isolation: isolate; }
@@ -52,31 +49,6 @@
   .more-sheet .nav-item:active { transform: scale(.95); }
   .tabbar .more-sheet .nav-item[aria-current] { background: var(--brand-soft); }
 
-  /* Groups of rows */
-  .p-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .p-list { margin: 0; padding: 0 0 0 14px; list-style: none; overflow: hidden; border-radius: 24px; background: var(--surface); }
-  .p-list > li + li { border-top: 1px solid var(--line); }
-  .p-item { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 13px; width: 100%; min-height: 76px; padding: 12px 14px 12px 0; border: 0; background: none; color: inherit; text-align: left; text-decoration: none; transition: transform .15s var(--ease); }
-  .p-main { display: grid; gap: 2px; min-width: 0; justify-items: start; }
-  .p-main > strong { max-width: 100%; font-weight: 600; line-height: 1.28; letter-spacing: -.01em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .p-main > span:not(.tag) { max-width: 100%; color: var(--ink-2); font-size: .875rem; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .p-left { display: grid; place-content: center; justify-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--c-soft); color: var(--c); line-height: 1; }
-  .p-left b { font-size: 1.375rem; font-weight: 680; font-stretch: 108%; letter-spacing: -.04em; }
-  .p-left small { margin-top: 2px; font-size: .6875rem; font-weight: 600; }
-  .p-end { display: grid; justify-items: end; gap: 2px; font-size: .8125rem; color: var(--ink-3); white-space: nowrap; }
-  .p-end b { color: var(--ink-2); font-weight: 560; }
-  .p-go { color: var(--ink-3); }
-  .p-more { min-height: 48px; border: 0; border-radius: 24px; background: var(--surface); font-weight: 600; font-size: .9375rem; }
-  .p-more:active { background: var(--hover); }
-  .p-mono { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; font-weight: 680; font-stretch: 108%; letter-spacing: -.02em; background: color-mix(in srgb, var(--s) 20%, #000); color: var(--s); }
-  [data-shade='0'] { --s: #4fd6c0; } [data-shade='1'] { --s: #8fe08a; } [data-shade='2'] { --s: #f0cd6a; }
-  [data-shade='3'] { --s: #6cc9ee; } [data-shade='4'] { --s: #c6d96c; } [data-shade='5'] { --s: #e0a070; }
-  .p-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--c-soft, var(--brand-soft)); color: var(--c, var(--brand)); }
-  .p-note { grid-template-columns: 44px minmax(0, 1fr) auto; align-items: start; }
-  .p-note .p-main > span { white-space: normal; }
-  .p-note .p-end { padding-top: 2px; }
-  .p-note[data-read] .p-main > strong { color: var(--ink-2); font-weight: 500; }
-  .p-note .unread { width: 9px; height: 9px; }
 
   /* Home */
   .app[data-home] .main { padding-top: 0; }
@@ -116,18 +88,6 @@
   .app[data-shell] .sheet-type { padding: 0; color: var(--brand); font-weight: 580; }
   .app[data-shell] .sheet strong { font-size: 1.0625rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 
-  /* Hall tickets */
-  .p-tickets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; }
-  .p-ticket { --notch: 9px; display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 16px 14px; align-items: center; padding: 16px 16px 14px; border-radius: 24px; background: var(--surface); color: inherit; text-decoration: none; transition: transform .15s var(--ease);
-    -webkit-mask: radial-gradient(circle var(--notch) at 0 calc(100% - 74px), #0000 98%, #000) 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% calc(100% - 74px), #0000 98%, #000) 100% / 51% 100% no-repeat;
-    mask: radial-gradient(circle var(--notch) at 0 calc(100% - 74px), #0000 98%, #000) 0 / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% calc(100% - 74px), #0000 98%, #000) 100% / 51% 100% no-repeat; }
-  .p-date { display: grid; place-content: center; justify-items: center; width: 62px; height: 66px; border-radius: 18px; background: var(--vtop-soft); color: var(--vtop); font-size: .8125rem; font-weight: 600; line-height: 1.1; }
-  .p-date b { font-size: 1.75rem; font-weight: 680; font-stretch: 110%; line-height: 1; letter-spacing: -.05em; }
-  .p-ticket .p-main > strong { font-size: 1.125rem; }
-  .p-stub { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1.25fr .8fr; gap: 12px; height: 60px; align-items: end; padding-top: 14px; border-top: 2px dashed var(--line-2); font-weight: 620; white-space: nowrap; }
-  .p-stub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .p-stub small { display: block; color: var(--ink-3); font-size: .75rem; font-weight: 480; }
-  .p-stub i { color: var(--ink-3); font-style: normal; font-weight: 480; }
 
   /* Shared screens, in the same shapes */
   .p-tabs, .app[data-shell] .tabs, .app[data-shell] .segmented { display: flex; gap: 2px; padding: 4px; border: 0; border-radius: 22px; background: var(--surface); }
@@ -141,11 +101,6 @@
   .app[data-shell] .notice { border-radius: 22px; }
   .app[data-shell] .empty { padding: 28px 20px; border: 0; border-radius: 24px; background: var(--surface); text-align: center; justify-items: center; }
   .app[data-shell] details > summary { min-height: 48px; display: flex; align-items: center; gap: 8px; }
-  .options > summary { min-height: 0 !important; display: inline-block !important; }
-  .app[data-shell] .faq, .app[data-shell] .setting { padding: 4px 18px; border-radius: 24px; background: var(--surface); }
-  .app[data-shell] .faq details:first-child { border-top: 0; }
-  .app[data-shell] .faq details:last-child { border-bottom: 0; }
-  .app[data-shell] .setting { min-height: 64px; padding-block: 14px; border: 0 !important; margin-top: 8px; }
   .switch { width: 50px; height: 30px; }
   .switch::after { width: 24px; height: 24px; background: #fff; }
   .switch:checked::after { transform: translateX(20px); }

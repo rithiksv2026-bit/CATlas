@@ -1,10 +1,12 @@
-import React, {useState} from 'react';
+import React from 'react';
 import {DAYS, type Day} from '../../domain/vitSlots.js';
 import {clock, type Course} from '../courses.js';
 import {Go} from './Go.js';
 import {PhoneTimetable, usePhone} from './Phone.js';
 
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+/** Tall enough for a 50 minute class to show two lines of its name. */
+const HOUR = 74;
 const DAY_NAMES: Record<Day, string> = {Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday'};
 export const todayName = (now = Date.now()) => new Date(now).toLocaleDateString('en-US', {weekday: 'short', timeZone: 'Asia/Kolkata'}) as Day;
 export function classesOn(courses: Course[], day: Day) {
@@ -27,28 +29,21 @@ export function ClassRows({courses, day}: {courses: Course[]; day: Day}) {
 /** Class times worked out from the slot codes on the VTOP timetable. */
 export function WeekTimetable({courses, now = Date.now()}: {courses: Course[]; now?: number}) {
   const today = todayName(now), phone = usePhone();
-  const [day, setDay] = useState<Day>(DAYS.includes(today) ? today : 'Mon');
-  const all = courses.flatMap(course => course.meetings.map(meeting => ({course, meeting})));
+  const all = courses.flatMap(course => course.meetings);
   if (!all.length) return null;
   if (phone) return <PhoneTimetable courses={courses} today={today}/>;
-  const from = Math.floor(Math.min(...all.map(({meeting}) => minutes(meeting.startsAt))) / 60), to = Math.ceil(Math.max(...all.map(({meeting}) => minutes(meeting.endsAt))) / 60);
-  const place = (time: string) => (minutes(time) - from * 60) / 60 * 46;
-  return <>
-    <div className="week only-wide" style={{['--hours' as string]: to - from}} aria-label="Weekly timetable" role="group">
+  const from = Math.floor(Math.min(...all.map(meeting => minutes(meeting.startsAt))) / 60), to = Math.ceil(Math.max(...all.map(meeting => minutes(meeting.endsAt))) / 60);
+  const place = (time: string) => (minutes(time) - from * 60) / 60 * HOUR;
+  return <div className="week" style={{['--hours' as string]: to - from, ['--hour' as string]: `${HOUR}px`}} aria-label="Weekly timetable" role="group">
       <div className="week-day" aria-hidden="true"/>
       {DAYS.map(name => <div key={name} className="week-day" data-today={name === today || undefined}>{DAY_NAMES[name]}</div>)}
-      <div className="week-hours" aria-hidden="true">{Array.from({length: to - from - 1}, (_, index) => from + index + 1).map(hour => <span key={hour} style={{top: (hour - from) * 46}}>{hour % 12 || 12} {hour < 12 ? 'am' : 'pm'}</span>)}</div>
+      <div className="week-hours" aria-hidden="true">{Array.from({length: to - from - 1}, (_, index) => from + index + 1).map(hour => <span key={hour} style={{top: (hour - from) * HOUR}}>{hour % 12 || 12} {hour < 12 ? 'am' : 'pm'}</span>)}</div>
       {DAYS.map(name => <div key={name} className="week-col" role="group" aria-label={DAY_NAMES[name]} data-today={name === today || undefined}>
-        {classesOn(courses, name).map(({course, meeting}) => <Go key={course.code + meeting.code} className="class" to="course-detail" params={{courseCode: course.code}}
+        {classesOn(courses, name).map(({course, meeting}) => <Go key={course.code + meeting.code} className="class" data-shade={courses.indexOf(course) % 6} to="course-detail" params={{courseCode: course.code}}
           style={{top: place(meeting.startsAt) + 1, height: place(meeting.endsAt) - place(meeting.startsAt) - 2}}
           title={`${course.title}, ${clock(meeting.startsAt)} to ${clock(meeting.endsAt)}${meeting.venue ? `, ${meeting.venue}` : ''}`}>
           <b>{course.title}</b><span className="sr-only">, {clock(meeting.startsAt)} to {clock(meeting.endsAt)}, </span><span>{[meeting.venue, meeting.code].filter(Boolean).join(', ')}</span>
         </Go>)}
       </div>)}
-    </div>
-    <div className="only-narrow">
-      <div className="segmented mb-2" role="group" aria-label="Day">{DAYS.map(name => <button key={name} type="button" aria-pressed={day === name} onClick={() => setDay(name)}>{name}</button>)}</div>
-      <ClassRows courses={courses} day={day}/>
-    </div>
-  </>;
+    </div>;
 }

@@ -1,4 +1,5 @@
 import React from 'react';
+import {ChevronDown} from 'lucide-react';
 import {Button} from '../components/Button.js';
 import {officialVtopUrl} from '../vtop.js';
 
@@ -13,10 +14,15 @@ const TOPICS: ReadonlyArray<[string, React.ReactNode]> = [
 ];
 
 export function HelpScreen({onStartTutorial}: {onStartTutorial?: () => void}) {
-  return <div className="page" style={{maxWidth: 760, marginInline: 0}}>
+  return <div className="page">
     <header className="page-head"><div><h1>Help</h1></div>
       {onStartTutorial && <Button variant="outline" onClick={onStartTutorial}>Start tutorial</Button>}
     </header>
-    <div className="faq">{TOPICS.map(([question, answer]) => <details key={question}><summary>{question}</summary><p className="muted prose">{answer}</p></details>)}</div>
+    <div className="u-faq">
+      {TOPICS.map(([question, answer]) => <details key={question}>
+        <summary><span>{question}</span><ChevronDown className="u-chevron" size={18} aria-hidden="true"/></summary>
+        <p className="muted prose">{answer}</p>
+      </details>)}
+    </div>
   </div>;
 }

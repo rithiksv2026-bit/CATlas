@@ -1,5 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {ArrowLeft, QrCode, Trash2} from 'lucide-react';
+import {ArrowLeft, Check, Pencil, QrCode, Trash2} from 'lucide-react';
+import {initials} from '../courses.js';
 import {useApp} from '../context/AppContext.js';
 import {Button} from '../components/Button.js';
 import {Go} from '../components/Go.js';
@@ -11,7 +12,8 @@ import type {ClassroomAction, RoomDeadline} from '../../domain/classrooms.js';
 const todayInIndia = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
 });
-const shortDateLabel = new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+const dayNumLabel = new Intl.DateTimeFormat('en-IN', {day: 'numeric', timeZone: 'UTC'});
+const monthShortLabel = new Intl.DateTimeFormat('en-IN', {month: 'short', timeZone: 'UTC'});
 const dayLabel = new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
 const roleLabels = {cr: 'Leader', moderator: 'Helper', member: 'Member'};
 const kindLabels = {event: 'Event', reminder: 'Reminder', deadline: 'Deadline', project: 'Project'};
@@ -24,20 +26,20 @@ function ReminderRow({item, children}: {item: RoomDeadline; children?: React.Rea
     item.time ? `${item.time} IST` : undefined,
     item.postedBy,
   ].filter(Boolean);
-  return <li className="row" data-done={item.isCompleted || undefined}>
-    <time className="row-time" dateTime={item.date} aria-label={safeFormatDate(date, dayLabel, item.date)}>
-      {safeFormatDate(date, shortDateLabel, 'TBD')}
+  return <li className="p-item u-static-item u-rem-item" data-done={item.isCompleted || undefined}>
+    <time className="u-date" dateTime={item.date} aria-label={safeFormatDate(date, dayLabel, item.date)}>
+      {date ? <><b>{dayNumLabel.format(date)}</b><span>{monthShortLabel.format(date)}</span></> : <b>?</b>}
     </time>
-    <div className="min-w-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="row-title">{item.title}</span>
+    <div className="p-main">
+      <div className="u-rem-head">
+        <strong>{item.title}</strong>
         {item.isCompleted && <span className="tag" data-tone="ok">Done</span>}
       </div>
-      <p className="row-sub">{metaParts.join(', ')}</p>
-      {item.notes && <p className="small muted mt-1">{item.notes}</p>}
-      {link && <a className="link small mt-1" href={link} target="_blank" rel="noopener noreferrer">Open link</a>}
+      <span>{metaParts.join(', ')}</span>
+      {item.notes && <p className="u-rem-notes">{item.notes}</p>}
+      {link && <a className="link small" href={link} target="_blank" rel="noopener noreferrer">Open link</a>}
     </div>
-    {children && <div className="row-side"><div className="actions">{children}</div></div>}
+    {children && <div className="p-end"><div className="actions">{children}</div></div>}
   </li>;
 }
 
@@ -111,13 +113,8 @@ export function RoomDetailScreen() {
         onClick={() => navigateTo('invite', {roomId: room.id})}>Share invite</Button>
     </header>
 
-    <div className="split">
+    <div className="u-room-layout">
       <div className="stack">
-        <section className="panel" ref={reminderPanel}>
-          <h2>{canPublish ? 'Add a reminder' : 'Suggest a reminder'}</h2>
-          <PlannerEventForm key={room.id} date={todayInIndia.format(new Date())} roomId={room.id} quick/>
-        </section>
-
         <section className="section">
           <h2>Class reminders</h2>
           {reminders.length === 0 ? <div className="empty">
@@ -126,15 +123,26 @@ export function RoomDetailScreen() {
               onClick={() => reminderPanel.current?.querySelector<HTMLInputElement>('input[name="title"]')?.focus()}>
               {canPublish ? 'Add the first reminder' : 'Suggest the first reminder'}
             </button>
-          </div> : <ul className="rows">
+          </div> : <ul className="p-list">
             {reminders.map(item => <ReminderRow key={item.id} item={item}>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void update({type: 'complete', roomId: room.id, eventId: item.id, completed: !item.isCompleted})}>
-                {item.isCompleted ? 'Mark undone' : 'Mark done'}
-              </Button>
+              <button type="button" className="u-tick-btn" data-done={item.isCompleted || undefined}
+                disabled={busy}
+                aria-label={item.isCompleted ? 'Mark undone' : 'Mark done'}
+                title={item.isCompleted ? 'Mark undone' : 'Mark done'}
+                onClick={() => void update({type: 'complete', roomId: room.id, eventId: item.id, completed: !item.isCompleted})}>
+                <Check size={16} aria-hidden="true"/>
+              </button>
               {canPublish && <>
-                <Button size="sm" variant="ghost" disabled={busy} aria-label={'Edit ' + item.title} onClick={() => setEditing(item)}>Edit</Button>
-                <Button size="sm" variant="ghost" disabled={busy} aria-label={'Remove ' + item.title}
-                  onClick={() => void update({type: 'remove', roomId: room.id, eventId: item.id})}>Remove</Button>
+                <button type="button" className="icon-btn" disabled={busy}
+                  aria-label={'Edit ' + item.title} title={'Edit ' + item.title}
+                  onClick={() => setEditing(item)}>
+                  <Pencil size={16} aria-hidden="true"/>
+                </button>
+                <button type="button" className="icon-btn" disabled={busy}
+                  aria-label={'Remove ' + item.title} title={'Remove ' + item.title}
+                  onClick={() => void update({type: 'remove', roomId: room.id, eventId: item.id})}>
+                  <Trash2 size={16} aria-hidden="true"/>
+                </button>
               </>}
             </ReminderRow>)}
           </ul>}
@@ -142,7 +150,7 @@ export function RoomDetailScreen() {
 
         {room.moderationQueue.length > 0 && <section className="section">
           <h2>Awaiting approval</h2>
-          <ul className="rows">{room.moderationQueue.map(item => <ReminderRow key={item.id} item={item}>
+          <ul className="p-list">{room.moderationQueue.map(item => <ReminderRow key={item.id} item={item}>
             {canPublish && <>
               <Button size="sm" disabled={busy} onClick={() => void update({type: 'approve', roomId: room.id, eventId: item.id})}>Publish</Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void update({type: 'remove', roomId: room.id, eventId: item.id})}>Decline</Button>
@@ -152,24 +160,32 @@ export function RoomDetailScreen() {
       </div>
 
       <aside className="stack" aria-label="Class group management">
+        <section className="card u-card-stack" ref={reminderPanel}>
+          <h2>{canPublish ? 'Add a reminder' : 'Suggest a reminder'}</h2>
+          <PlannerEventForm key={room.id} date={todayInIndia.format(new Date())} roomId={room.id} quick/>
+        </section>
+
         <section className="section">
           <h2>Members</h2>
-          <ul className="rows">
-            {room.members.map(member => <li key={member.id} className="row" style={{gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center'}}>
-              <div>
-                <p className="row-title">{member.name}</p>
-                <p className="row-sub">{roleLabels[member.role]}</p>
-              </div>
-              {isLeader && member.role !== 'cr' && <Button size="sm" variant="outline" disabled={busy}
-                aria-label={(member.role === 'moderator' ? 'Remove helper role from ' : 'Make helper: ') + member.name}
-                onClick={() => void update({type: 'role', roomId: room.id, memberId: member.id, role: member.role === 'moderator' ? 'member' : 'moderator'})}>
-                {member.role === 'moderator' ? 'Remove helper' : 'Make helper'}
-              </Button>}
+          <ul className="p-list">
+            {room.members.map((member, index) => <li key={member.id} className="p-item u-static-item u-member">
+              <span className="p-mono" data-shade={index % 6} aria-hidden="true">{initials(member.name).slice(0, 2)}</span>
+              <span className="p-main">
+                <strong>{member.name}</strong>
+                <span>{roleLabels[member.role]}</span>
+              </span>
+              {isLeader && member.role !== 'cr' && <span className="p-end">
+                <Button size="sm" variant="outline" disabled={busy}
+                  aria-label={(member.role === 'moderator' ? 'Remove helper role from ' : 'Make helper: ') + member.name}
+                  onClick={() => void update({type: 'role', roomId: room.id, memberId: member.id, role: member.role === 'moderator' ? 'member' : 'moderator'})}>
+                  {member.role === 'moderator' ? 'Remove helper' : 'Make helper'}
+                </Button>
+              </span>}
             </li>)}
           </ul>
         </section>
 
-        {isLeader && <section className="section">
+        {isLeader && <section className="section u-danger-quiet">
           <h2>Group settings</h2>
           <Button type="button" variant="danger" size="sm" className="justify-self-start" disabled={busy}
             leftIcon={<Trash2 size={15} aria-hidden="true"/>}
