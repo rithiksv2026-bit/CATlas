@@ -156,9 +156,9 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     state.mockApp.sourceReports.lms={status:'live_synced',isConfigured:true,lastSuccessfulSyncAt:'2026-11-21T00:00:00Z',courseAvailability:'empty',matchedCourses:[]};
     state.mockApp.sourceReports.vitol={status:'live_synced',isConfigured:true,courseAvailability:'empty',matchedCourses:[]};
     const view=render(<DeadlinesScreen source="lms"/>);
-    expect(screen.getByRole('region',{name:'Upcoming assignments'}).textContent).toContain('No assignments due.');
+    expect(screen.getByRole('region',{name:'Upcoming assignments'}).textContent).toContain("You're free. No assignments due.");
     view.rerender(<DeadlinesScreen source="vitol"/>);
-    expect(screen.getByRole('region',{name:'Upcoming quizzes'}).textContent).toContain('Sync VITOL to check for quizzes.');
+    expect(screen.getByRole('region',{name:'Upcoming quizzes'}).textContent).toContain('Nothing here right now.');
   });
   it('opens one class group form at a time and submits its input', async () => {
     const classroomAction = vi.fn().mockResolvedValue({roomId:'fake-room'});
@@ -922,10 +922,12 @@ describe('React authentication state',()=>{
     };
     const view = render(<DeadlinesScreen source="lms" />);
     expect(screen.queryByText(/Some course or calendar details/)).toBeNull();
-    expect(screen.getByText(/Some courses could not be read/)).toBeDefined();
+    expect(screen.getByText('Nothing here right now.')).toBeDefined();
+    expect(document.body.textContent).not.toMatch(/could not|You're free/);
     view.rerender(<DeadlinesScreen source="vitol" />);
     expect(screen.queryByText(/VTOP account discovery is required/)).toBeNull();
-    expect(screen.getByText(/Some courses could not be read/)).toBeDefined();
+    expect(screen.getByText('Nothing here right now.')).toBeDefined();
+    expect(document.body.textContent).not.toMatch(/could not|You're free/);
   });
 
   it('shows concise sync toast on async syncJob completion with verified_empty and partial results', async () => {
@@ -1419,7 +1421,10 @@ describe('React authentication state',()=>{
     state.mockApp.events = [];
     view.rerender(<DeadlinesScreen />);
     expect(screen.queryByRole('region', { name: 'This week' })).toBeNull();
-    expect(screen.getByText('Nothing coming up.')).toBeDefined();
+    expect(screen.getByText('Nothing here right now.')).toBeDefined();
+    for (const report of Object.values(state.mockApp.sourceReports) as Array<{lastSuccessfulSyncAt?: string}>) report.lastSuccessfulSyncAt = '2026-11-21T04:00:00Z';
+    view.rerender(<DeadlinesScreen />);
+    expect(screen.getByText("You're free. Nothing is due.")).toBeDefined();
   });
 
   it('shows the shared Exams and deadlines tabs with exact hrefs, counts and aria-current across all four views', () => {

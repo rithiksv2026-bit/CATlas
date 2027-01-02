@@ -12,10 +12,10 @@ const SOURCES = [{source: 'lms', to: 'assignments', name: 'LMS', what: 'assignme
 
 function statusNote(name: string, report?: SourceStatusReport) {
   if (report?.status === 'auth_required') return `${name} signed you out.`;
-  if (report?.lastErrorCode === 'RATE_LIMITED') return `${name} is busy. Sync again in a few minutes.`;
-  if (report?.status === 'degraded') return 'Some courses could not be read. Sync again.';
   if (!report?.isConfigured) return `${name} is not connected.`;
 }
+/** Details of an incomplete sync stay in Sources. Here it only must not promise that nothing is due. */
+const fullyRead = (report?: SourceStatusReport) => !!report?.lastSuccessfulSyncAt && report.status !== 'degraded' && report.status !== 'auth_required';
 
 function WorkRows({items}: {items: CanonicalEvent[]}) {
   return <ul className="p-list">{items.map(event => {
@@ -56,7 +56,7 @@ function splitRest(events: CanonicalEvent[], aheadIds: Set<string>) {
 }
 
 export function DeadlinesScreen({source}: {source?: 'lms' | 'vitol'}) {
-  const {events, sourceReports} = useApp();
+  const {events, review = [], sourceReports} = useApp();
   const allStops = upcomingStops(events);
 
   if (!source) {
@@ -78,7 +78,7 @@ export function DeadlinesScreen({source}: {source?: 'lms' | 'vitol'}) {
       </div>}
       {allStops.length > 0 ? groups.map(([heading, items]) => items.length > 0 &&
         <section key={heading} className="section" aria-label={heading}><h2>{heading}</h2><StopList stops={items} first={50}/></section>)
-        : <div className="empty"><p>Nothing coming up.</p></div>}
+        : <div className="empty"><p>{sourceReports.vtop?.lastSuccessfulSyncAt && !review.length && SOURCES.every(item => fullyRead(sourceReports[item.source])) ? "You're free. Nothing is due." : 'Nothing here right now.'}</p></div>}
       <ReviewTray/>
       {sections.map(([name, items]) => items.length > 0 &&
         <section key={name} className="section" aria-label={name}><details open={name === 'No date published'}><summary className="font-semibold">{name} <span className="faint num">{items.length}</span></summary><WorkRows items={items}/></details></section>)}
@@ -93,7 +93,7 @@ export function DeadlinesScreen({source}: {source?: 'lms' | 'vitol'}) {
     <DeadlinesHeader active={tab.to}/>
     {note && <div className="notice" data-tone={report?.isConfigured ? 'warn' : undefined} role="status"><p>{note}</p><Go className="link" to="sources">Open Sources</Go></div>}
     <section className="section" aria-label={`Upcoming ${tab.what}`}>
-      {ahead.length ? <StopList stops={ahead}/> : !note && <div className="empty"><p>{report?.lastSuccessfulSyncAt ? `No ${tab.what} due.` : `Sync ${tab.name} to check for ${tab.what}.`}</p></div>}
+      {ahead.length ? <StopList stops={ahead}/> : !note && <div className="empty"><p>{fullyRead(report) && !review.some(course => course.source === source) ? `You're free. No ${tab.what} due.` : 'Nothing here right now.'}</p></div>}
     </section>
     <ReviewTray source={source}/>
     {sections.map(([name, items]) => items.length > 0 &&

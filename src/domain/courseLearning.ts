@@ -1,5 +1,5 @@
 import type {TimetableRegistration, VerifiedTimetable} from '../connectors/types.js';
-import {combineClasses, courseCandidates, matchTeacherPages, normalizeFaculty} from '../connectors/moodle/matchCourses.js';
+import {combineClasses, matchTeacherPages, normalizeFaculty, ownClasses} from '../connectors/moodle/matchCourses.js';
 import type {CanonicalEvent, PortalCourse, ReviewReason} from './types.js';
 
 /** What the student taught CATlas about one portal course and its teacher. */
@@ -23,6 +23,7 @@ export interface ReviewCourse {
   title: string;
   teachers: string[];
   reason: ReviewReason;
+  /** The student's own classes that it can belong to. Empty only before the first VTOP sync. */
   suggestedClassIds: string[];
   items: Array<{id: string; title: string; dueAt?: string; date?: string; url?: string}>;
 }
@@ -54,6 +55,8 @@ function isOver(event: CanonicalEvent, now: number) {
 
 /**
  * Decides, each time records are read, which LMS and VITOL items belong to the student's VTOP timetable.
+ * Work of other teachers, and of courses that VTOP does not list, is left out. The student is asked only when a portal
+ * course fits one of their own classes but does not say whose work it is.
  * Nothing here is stored, so a new rule, an undone rule or a new timetable takes effect at once.
  */
 export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], timetable?: VerifiedTimetable, now = Date.now()) {
@@ -67,16 +70,11 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
   const matches = matchTeacherPages(courses.map((course, id) => ({id, fullname: course.title, shortname: '', teachers: course.teachers[0]})), registrations, timetable?.semesterLabel);
   const matched = new Map(courses.map((course, id) => [courseId(course), matches.get(id)]));
 
-  const teachersOf = new Map<string, Set<string>>();
-  for (const {portalCourse: course} of events) if (course) teachersOf.set(course.key, (teachersOf.get(course.key) ?? new Set()).add(teacherPrint(course.teachers)));
-
   for (const event of events) {
     if (event.origin !== 'lms' && event.origin !== 'vitol') { shown.push(event); continue; }
     const course = portalCourseOf(event);
     const hold = (reason: ReviewReason) => {
-      // Another teacher's files on a shared course are normal. Only an assignment is worth a question then.
-      const shared = !!course && (course.teachers.length > 1 || (teachersOf.get(course.key)?.size ?? 0) > 1);
-      if (isOver(event, now) || (event.kind === 'material' && reason === 'teacher_differs' && shared)) return;
+      if (isOver(event, now) || (course && timetable && !ownClasses(course.title, course.teachers, registrations).length)) return;
       waiting.push({event, course, reason});
     };
     const place = (row: Partial<TimetableRegistration>, matchedBy: CanonicalEvent['matchedBy']) => shown.push({...event, ...row,
@@ -105,7 +103,7 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
     if (!course) continue;
     const id = courseId(course);
     const entry = review.get(id) ?? {id, key: course.key, source: event.origin as 'lms' | 'vitol', title: course.title, teachers: course.teachers, reason, items: [],
-      suggestedClassIds: courseCandidates({id: 0, fullname: course.title, shortname: ''}, registrations).map(row => row.classId)};
+      suggestedClassIds: ownClasses(course.title, course.teachers, registrations).map(row => row.classId)};
     // A few names are enough to recognise a course.
     if (event.kind !== 'material' || entry.items.length < 5) entry.items.push({id: event.id, title: event.title, dueAt: event.dueAt, date: event.startsOn ?? event.calendarDate, url: event.submissionUrl});
     review.set(id, entry);

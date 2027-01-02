@@ -47,16 +47,21 @@ describe('CATlas Connect pairing and intake', () => {
     expect(status.events).toEqual([]);
     expect(status.statusReports.lms).toMatchObject({status: 'live_synced', connectionMethod: 'companion', itemsDetected: 1});
   });
-  it('asks about LMS work that the server read but VTOP does not confirm', async () => {
+  it('asks about LMS work that the server read only when VTOP lists the course', async () => {
     const cookie = await workspace(), token = await device(cookie);
     await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
     const read = {...repository.getAllEvents()[0]!, via: undefined};
     const timetable = {semesterId: 'CH20262705', registrations: [{courseCode: 'TEST2002', classId: 'CH002', faculty: 'NILA SAMPLE'}]};
     repository.setTimetable(read.ownerUserId, timetable);
     vi.spyOn(VtopConnector.prototype, 'getVerifiedTimetable').mockReturnValue(timetable);
-    repository.saveEvent({...read, semesterVerification: 'unverified', personalCalendarVerified: false, reviewReason: 'not_in_timetable',
-      portalCourse: {key: 'lms.vit.ac.in/7', title: 'TEST1001 Synthetic', teachers: ['Someone Else']}});
-    expect(await waiting(cookie)).toMatchObject([{reason: 'not_in_timetable', teachers: ['Someone Else']}]);
+    const save = (title: string, teachers: string[]) => repository.saveEvent({...read, semesterVerification: 'unverified', personalCalendarVerified: false, reviewReason: 'teacher_missing',
+      portalCourse: {key: 'lms.vit.ac.in/7', title, teachers}});
+    save('TEST2002 Synthetic', []);
+    expect(await waiting(cookie)).toMatchObject([{reason: 'teacher_missing', suggestedClassIds: ['CH002']}]);
+    save('TEST2002 Synthetic', ['Someone Else']);
+    expect(await waiting(cookie)).toEqual([]);
+    save('TEST1001 Synthetic', []);
+    expect(await waiting(cookie)).toEqual([]);
   });
   it('clears a sign-in warning when an upload has no items', async () => {
     const cookie = await workspace(), token = await device(cookie);
