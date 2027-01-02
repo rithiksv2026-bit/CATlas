@@ -1,20 +1,21 @@
 import React, {useMemo, useRef} from 'react';
 import eye from '../assets/cat-eye.webp';
-import {ArrivalShelf} from '../components/Arrivals.js';
+import {TeacherPosts} from '../components/Arrivals.js';
 import {Button} from '../components/Button.js';
 import {Go} from '../components/Go.js';
-import {PhoneHero, PhoneWeek, usePhone} from '../components/Phone.js';
+import {HomeAhead} from '../components/HomeAhead.js';
+import {PhoneCourses, PhoneHero, PhoneWeek, usePhone} from '../components/Phone.js';
 import {Runway} from '../components/Runway.js';
 import {StopList} from '../components/StopList.js';
 import {StudyProgress} from '../components/StudyList.js';
-import {ClassRows, classesOn, todayName} from '../components/WeekTimetable.js';
+import {ClassRows, classesOn} from '../components/WeekTimetable.js';
 import {SourceMark} from '../components/Badge.js';
-import {DAYS} from '../../domain/vitSlots.js';
+import {DAYS, type Day} from '../../domain/vitSlots.js';
 import {useApp} from '../context/AppContext.js';
-import {buildCourses, clock, examName} from '../courses.js';
+import {buildCourses, clock, examName, type Course} from '../courses.js';
 import {formatRelativeAge} from '../format.js';
-import {dayName, examDataIsStale, LINES, upcomingStops, type Stop} from '../timeline.js';
-import type {SourceStatusReport} from '../types.js';
+import {dayName, examDataIsStale, istDay, LINES, upcomingStops, type Stop} from '../timeline.js';
+import type {AcademicCalendarEntry, SourceStatusReport} from '../types.js';
 
 function sourceState(report?: SourceStatusReport) {
   if (report?.status === 'auth_required') return 'Signed out, showing saved data';
@@ -28,8 +29,17 @@ function headline({event, line, verb, day, clock: time}: Stop) {
   return `${what} ${verb} ${dayName(day)}${time ? ` at ${time}` : ''}`;
 }
 
+/** The first day with classes in the next two weeks. Holidays and days without classes are skipped. */
+function nextClassDay(courses: Course[], calendar: AcademicCalendarEntry[], now = Date.now()) {
+  const off = new Set(calendar.filter(entry => entry.type === 'holiday' || entry.type === 'no_instructional').map(entry => entry.date));
+  for (let ahead = 0; ahead < 14; ahead++) {
+    const day = istDay(now + ahead * 86_400_000), weekday = new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', {weekday: 'short', timeZone: 'UTC'});
+    if (!off.has(day) && (DAYS as readonly string[]).includes(weekday) && classesOn(courses, weekday as Day).length) return {day, weekday: weekday as Day, today: ahead === 0};
+  }
+}
+
 export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
-  const {events, sourceReports, navigateTo, isOffline, timetable, review = [], currentUser} = useApp();
+  const {events, sourceReports, navigateTo, isOffline, timetable, review = [], currentUser, academicCalendar = []} = useApp();
   const stops = useMemo(() => upcomingStops(events), [events]);
   const courses = useMemo(() => buildCourses(timetable, events), [timetable, events]);
   const known = useRef<Set<string>>(null);
@@ -37,19 +47,21 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
   const arrived = new Set(stops.map(stop => stop.event.id).filter(id => !known.current!.has(id)));
   const next = stops[0], nextExam = stops.find(stop => stop.line === 'vtop')?.event;
   const connected = LINES.some(id => sourceReports[id]?.isConfigured || sourceReports[id]?.lastSuccessfulSyncAt);
-  const today = todayName(), classDay = DAYS.includes(today) && classesOn(courses, today).length > 0;
+  const classDay = nextClassDay(courses, academicCalendar);
   const phone = usePhone();
   if (phone) return <div className="page p-home">
     <PhoneHero eye={eye} next={next} empty={connected ? 'Nothing is due' : 'Connect your portals to see what is next'}/>
     <div className="p-body">
       {(stops.length > 0 || courses.length > 0) && <PhoneWeek courses={courses} stops={stops}/>}
+      {connected && <HomeAhead stops={stops}/>}
       {review.length > 0 && <div className="notice"><p>{review.length === 1 ? 'Is 1 course' : `Are ${review.length} courses`} yours?</p><Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go></div>}
-      <ArrivalShelf/>
+      {connected && <TeacherPosts/>}
       {stops.length > 0 ? <section className="section" aria-labelledby="next-heading"><h2 id="next-heading">Coming up</h2><StopList stops={stops} arrived={arrived} first={5}/></section>
         : !connected && !isOffline && <div className="grid gap-3">
           {onOpenVtop && currentUser?.workspace && <Button size="lg" onClick={onOpenVtop}>Sign in with VTOP</Button>}
           <Button size="lg" variant="outline" onClick={() => navigateTo('sources')}>Other ways to connect</Button>
         </div>}
+      {courses.length > 0 && <section className="section" aria-labelledby="courses-heading"><h2 id="courses-heading">Your courses</h2><PhoneCourses courses={courses}/></section>}
     </div>
   </div>;
   return <div className="page">
@@ -68,7 +80,8 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
       <p>{review.length === 1 ? 'Is 1 course' : `Are ${review.length} courses`} yours?</p>
       <Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go>
     </div>}
-    <ArrivalShelf/>
+    {connected && <HomeAhead stops={stops}/>}
+    {connected && <TeacherPosts/>}
     {stops.length > 0 && <Runway stops={stops} arrived={arrived}/>}
     <div className="split">
       <section className="section" aria-labelledby="next-heading">
@@ -87,8 +100,8 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
       </section>
       <div className="stack">
         {courses.length > 0 && <section className="section" aria-labelledby="today-heading">
-          <div className="section-head"><h2 id="today-heading">Classes today</h2><Go className="link small" to="courses">Full week</Go></div>
-          {classDay ? <ClassRows courses={courses} day={today}/> : <p className="muted">No classes today.</p>}
+          <div className="section-head"><h2 id="today-heading">Classes {classDay && !classDay.today ? dayName(classDay.day) : 'today'}</h2><Go className="link small" to="courses">Full week</Go></div>
+          {classDay ? <ClassRows courses={courses} day={classDay.weekday}/> : <p className="muted">No classes in the next two weeks.</p>}
         </section>}
         {nextExam && <section className="section" aria-labelledby="revise-heading">
           <div className="section-head"><h2 id="revise-heading">Revision</h2><Go className="link small" to="exam-detail" params={{eventId: nextExam.id}}>Open list</Go></div>
