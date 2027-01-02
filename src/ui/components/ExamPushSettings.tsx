@@ -126,14 +126,14 @@ export function ExamPushSettings() {
 
   return <section className="section" aria-labelledby="exam-push-heading">
     <h2 id="exam-push-heading">Academic notifications</h2>
-    <p className="muted small prose">Get exam and assignment reminders, quiz closing alerts, new or changed academic work, and reconnection alerts. Saved reminders work while CATlas is closed. Fresh updates depend on successful university sync; enable automatic sync in Sources for periodic background checks (target: 30 minutes, subject to capacity) and foreground checks. Notifications hide course details on the lock screen.</p>
+    <p className="muted small prose">Reminders for exams, deadlines and new uploads, even when CATlas is closed.</p>
     {supported ? <div className="actions">
       {enabled ? <>
         {!academic && <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Enable all academic notifications</Button>}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void update('test')}>Send test notification</Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void update('disable')}>Turn off on this device</Button>
       </> : <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Enable academic notifications</Button>}
-    </div> : <p className="muted small prose">On iPhone or iPad, add CATlas to your Home Screen and open it there to enable reminders. Use a browser with Web Push support on other devices.</p>}
+    </div> : <p className="muted small prose">On iPhone, add CATlas to your Home Screen and open it from there first.</p>}
     {enabled && academic && <fieldset disabled={busy} className="grid gap-3 pt-2 border-0 p-0 m-0">
       <legend className="font-semibold mb-1">Notification preferences</legend>
       {([['exams', 'Exam alerts'], ['assignments', 'LMS assignments'], ['quizzes', 'VITOL quizzes'], ['changes', 'Schedule and deadline changes'], ['reconnect', 'Reconnection alerts']] as const).map(([itemKey, label]) => (
@@ -156,7 +156,7 @@ export function ExamPushSettings() {
           </label>
         ))}
       </div>}
-      <p className="faint prose">Quiet hours use IST. Updates and reconnection alerts wait until quiet hours end; time-sensitive exam, assignment and quiz reminders still arrive.</p>
+      <p className="faint prose">Urgent reminders still arrive during quiet hours.</p>
       <div className="actions">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void savePreferences()}>Save preferences</Button>
       </div>

@@ -25,14 +25,17 @@ interface VtopConnectModalProps {
   isOpen: boolean;
   syncAll?: boolean;
   onClose: () => void;
-  onChallenge: () => void;
+  /** VTOP asked for reCAPTCHA, which works only on its own page. */
+  onOtherWays: () => void;
+  onSkipVtop?: () => void;
 }
 
 export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   isOpen,
   syncAll = false,
   onClose,
-  onChallenge,
+  onOtherWays,
+  onSkipVtop,
 }) => {
   const { currentUser, fetchVtopCaptcha, loginVtop } = useApp();
   const isReconnect = Boolean(currentUser?.vtopConnected);
@@ -54,6 +57,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
   const [captchaImage, setCaptchaImage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const saved = useSignIns();
   // The username of the sign-in that was filled from this device. While it is set, only the CAPTCHA is asked for.
   const [filled, setFilled] = useState<string | null>(null);
@@ -83,12 +87,13 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     setCaptchaStr('');
     setCaptchaImage(null);
     setIsPreparingSignIn(true);
+    setBlocked(false);
     if (clearError) setErrorMessage(null);
     const res = await fetchVtopCaptcha();
     if (requestId !== captchaRequest.current) return;
     setIsPreparingSignIn(false);
     if (res.interactiveChallenge) {
-      onChallenge();
+      setBlocked(true);
       return;
     }
     if (res.success && res.sessionId && res.captchaImage) {
@@ -218,7 +223,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     if (requestId !== captchaRequest.current) return;
     setIsSyncing(false);
     if (res.error === 'VTOP_INTERACTIVE_CHALLENGE') {
-      onChallenge();
+      setBlocked(true);
       return;
     }
     if (res.success) {
@@ -259,11 +264,19 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         <p>Signing in to VTOP…</p>
       </div>}
       {!isSyncing && saved.status?.state === 'locked' && <div className="mb-5"><PinUnlock onUnlocked={() => void fillFromDevice(signInForm.current)}/></div>}
-      <form ref={signInForm} hidden={isSyncing} autoComplete="on" onSubmit={handleSubmit} className="grid gap-4">
+      {blocked && !isSyncing && <div className="grid gap-5">
+        <p role="status">VTOP is asking for reCAPTCHA this time. That only works on <a className="link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">VTOP's own page</a>.</p>
+        <div className="grid gap-2">
+          <Button onClick={() => void prepareSignIn()}>Try again</Button>
+          {onSkipVtop && <Button variant="outline" onClick={onSkipVtop}>Sync LMS and VITOL only</Button>}
+          <Button variant="ghost" onClick={onOtherWays}>Other ways to connect</Button>
+        </div>
+      </div>}
+      <form ref={signInForm} hidden={isSyncing || blocked} autoComplete="on" onSubmit={handleSubmit} className="grid gap-4">
         {filled ? <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p>Signing in as <strong>{filled}</strong></p>
           <button type="button" className="link small" onClick={() => setFilled(null)}>Change sign-in</button>
-        </div> : <p className="small muted">{isReconnect ? 'VTOP ends sessions after a while. Your saved exams and coursework are still here.' : 'Use your VTOP username and password. LMS and VITOL are connected too when VTOP publishes your accounts.'}</p>}
+        </div> : null}
         <div className="grid gap-4" hidden={!!filled}>
           <div className="field">
             <label htmlFor="vtop-username">VTOP username</label>
@@ -281,7 +294,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         </div>
         <div className="field">
           {captchaImage && <label className="label" htmlFor="vtop-captcha">CAPTCHA characters</label>}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="captcha flex flex-wrap items-center gap-3">
             {isPreparingSignIn && !captchaImage && <><span className="sr-only" role="status">Loading CAPTCHA…</span><div className="skeleton h-12 w-44" aria-hidden="true"/></>}
             {captchaImage && <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full rounded-md bg-white"/>}
             <Button size="sm" variant="ghost" disabled={isPreparingSignIn || isSyncing} isLoading={isPreparingSignIn} onClick={() => void prepareSignIn()} type="button">Refresh CAPTCHA</Button>
@@ -292,9 +305,9 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         {errorMessage && <p role="alert" className="field-error">{errorMessage}</p>}
         {saved.status && saved.status.state !== 'locked' && <label className="flex items-start gap-3">
           <input type="checkbox" className="tick" checked={remember} onChange={event => setRemember(event.target.checked)}/>
-          <span>Remember my sign-in on this device<span className="block small muted">It is encrypted here and CATlas never stores it on its servers. Next time you only type the CAPTCHA.</span></span>
+          <span>Remember my sign-in on this device<span className="block small muted">Encrypted here, never on our servers. Next time, only the CAPTCHA.</span></span>
         </label>}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="sign-in-foot flex flex-wrap items-center justify-between gap-3 pt-1">
           <a className="link small" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
           <div className="actions">
             <Button type="button" variant="ghost" disabled={isSyncing} onClick={onClose}>Cancel</Button>

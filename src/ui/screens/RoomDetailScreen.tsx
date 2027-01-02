@@ -58,7 +58,7 @@ export function RoomDetailScreen() {
     deleteDialog.current?.close();
   }, [selectedRoomId]);
   const room = rooms.find(item => item.id === selectedRoomId);
-  const back = <Go className="link justify-self-start" to="rooms"><ArrowLeft size={16} aria-hidden="true"/>All classrooms</Go>;
+  const back = <Go className="link justify-self-start only-wide" to="rooms"><ArrowLeft size={16} aria-hidden="true"/>All classrooms</Go>;
   if (!room) return <div className="page">
     {back}
     <div className="empty">

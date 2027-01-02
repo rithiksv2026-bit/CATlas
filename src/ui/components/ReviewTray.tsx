@@ -61,7 +61,7 @@ export function ReviewTray({source}: {source?: 'lms' | 'vitol'}) {
   return <section className="panel" aria-labelledby="review-heading">
     <div>
       <h2 id="review-heading">{waiting.length === 1 ? 'Is this course yours?' : `Are these ${waiting.length} courses yours?`}</h2>
-      <p className="small muted prose">They are in your portals but VTOP does not confirm them. Answer once and CATlas remembers it for this course and teacher.</p>
+      <p className="small muted prose">Answer once and CATlas remembers.</p>
     </div>
     <ul className="rows review">{waiting.map(course => <ReviewItem key={course.id} course={course}/>)}</ul>
   </section>;

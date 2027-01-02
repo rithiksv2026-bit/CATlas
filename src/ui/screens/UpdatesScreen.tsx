@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { CheckCheck } from 'lucide-react';
+import { Bell, CalendarDays, CheckCheck, ClipboardCheck, ClipboardList, FileText, ListChecks } from 'lucide-react';
+import { usePhone } from '../components/Phone.js';
 import { useApp } from '../context/AppContext.js';
 import { Button } from '../components/Button.js';
 import { Go } from '../components/Go.js';
 import { DiffViewer } from '../components/DiffViewer.js';
-import { formatIstDateTime, safeHref } from '../format.js';
+import { formatIstDateTime, formatRelativeAge, safeHref } from '../format.js';
 
 type NotificationFilter = 'all' | 'uploads' | 'rescheduled' | 'seating' | 'deadline' | 'system';
 
@@ -28,6 +29,7 @@ export const UpdatesScreen: React.FC = () => {
   } = useApp();
   const [activeFilter, setActiveFilter] = useState<NotificationFilter>('all');
   const [showHistory, setShowHistory] = useState(false);
+  const phone = usePhone();
   const [markingAll, setMarkingAll] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -43,23 +45,7 @@ export const UpdatesScreen: React.FC = () => {
     return true;
   });
 
-  return (
-    <div className="page" style={{maxWidth: 820, marginInline: 0}}>
-      <header className="page-head">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1>Notifications</h1>
-            {unreadCount > 0 && (
-              <span className="tag" data-tone="warn">
-                {unreadCount} unread
-              </span>
-            )}
-          </div>
-          <p>Academic changes and calendar alerts.</p>
-        </div>
-
-        {!showHistory && unreadCount > 0 && (
-          <Button
+  const markAll = !showHistory && unreadCount > 0 && <Button
             size="sm"
             variant="outline"
             isLoading={markingAll}
@@ -70,8 +56,23 @@ export const UpdatesScreen: React.FC = () => {
             leftIcon={<CheckCheck size={15} aria-hidden="true" />}
           >
             Mark all read
-          </Button>
-        )}
+          </Button>;
+
+  return (
+    <div className="page" style={{maxWidth: 820, marginInline: 0}}>
+      <header className="page-head">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1>Notifications</h1>
+            {unreadCount > 0 && (
+              <span className="tag only-wide" data-tone="warn">
+                {unreadCount} unread
+              </span>
+            )}
+          </div>
+        </div>
+
+        {!phone && markAll}
       </header>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -80,7 +81,9 @@ export const UpdatesScreen: React.FC = () => {
           <button type="button" aria-pressed={showHistory} onClick={() => setShowHistory(true)}>History</button>
         </div>
 
-        <div className="filters" role="group" aria-label="Filter notifications by type">
+        {phone && markAll}
+
+        <div className="filters only-wide" role="group" aria-label="Filter notifications by type">
           {FILTERS.map(([id, label]) => (
             <button
               key={id}
@@ -134,13 +137,13 @@ export const UpdatesScreen: React.FC = () => {
           {activeFilter === 'all' && (
             <p>
               {showHistory
-                ? 'Notifications you mark as read will appear here.'
-                : 'New notifications will appear in your inbox.'}
+                ? 'Read ones appear here.'
+                : 'New ones appear here.'}
             </p>
           )}
         </div>
       ) : (
-        <ul className="rows">
+        <ul className={phone ? 'p-list' : 'rows'}>
           {filteredNotifications.map((notif) => {
             const isUnread = !notif.isRead;
             const isReschedule = notif.notificationType === 'schedule_changed';
@@ -160,11 +163,7 @@ export const UpdatesScreen: React.FC = () => {
               ? (linkedEvent?.origin === 'vtop' ? 'Exam rescheduled' : 'Schedule updated')
               : isSeating
               ? 'Seating allotted'
-              : isUpload
-              ? 'New upload'
-              : isPlanner
-              ? 'Calendar alert'
-              : 'Academic update';
+              : undefined;
 
             const dest = linkedEvent?.origin === 'vtop'
               ? {to: 'exam-detail' as const, params: {eventId: linkedEvent.id}, label: 'Exam details'}
@@ -176,20 +175,33 @@ export const UpdatesScreen: React.FC = () => {
               ? {to: 'quizzes' as const, label: 'Quizzes'}
               : {to: 'calendar' as const, label: 'Open Calendar'};
 
+            if (phone) {
+              const Icon = isPlanner ? CalendarDays : isUpload ? FileText : linkedEvent?.origin === 'vtop' ? ClipboardList : linkedEvent?.origin === 'lms' ? ClipboardCheck : linkedEvent?.origin === 'vitol' ? ListChecks : Bell;
+              const read = () => { if (isUnread) void markNotificationRead(notif.id); };
+              const props = { className: 'p-item p-note', 'data-read': !isUnread || undefined, onClick: read };
+              const content = <>
+                <span className="p-icon" data-line={linkedEvent?.origin}><Icon size={20} aria-hidden="true"/></span>
+                <span className="p-main"><strong>{notif.title}</strong><span>{notif.body}</span></span>
+                <span className="p-end"><span>{formatRelativeAge(Date.parse(notif.createdAt))}</span>{isUnread && <span className="unread" role="img" aria-label="Unread"/>}</span>
+              </>;
+              return <li key={notif.id}>{safeHref(portalLink) ? <a href={safeHref(portalLink)} target="_blank" rel="noopener noreferrer" {...props}>{content}</a>
+                : linkedEvent || isPlanner ? <Go to={dest.to} params={'params' in dest ? dest.params : undefined} {...props}>{content}</Go>
+                : <button type="button" {...props}>{content}</button>}</li>;
+            }
             return (
               <li key={notif.id} className="row" style={{gridTemplateColumns: 'minmax(0, 1fr)'}}>
-                <article className="grid gap-2">
+                <article className="grid gap-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="tag" data-tone={tagTone}>{tagLabel}</span>
-                      {isUnread && <span className="tag" data-tone="info">Unread</span>}
+                      {isUnread && <span className="unread" role="img" aria-label="Unread"/>}
+                      <h3 className="row-title">{notif.title}</h3>
+                      {tagLabel && <span className="tag" data-tone={tagTone}>{tagLabel}</span>}
                     </div>
                     <time className="faint" dateTime={notif.createdAt}>
-                      {formatIstDateTime(notif.createdAt)}
+                      {formatRelativeAge(Date.parse(notif.createdAt))}
                     </time>
                   </div>
 
-                  <h3 className="row-title">{notif.title}</h3>
                   <p className="muted prose">{notif.body}</p>
 
                   {relatedChanges.length > 0 && (
@@ -204,11 +216,11 @@ export const UpdatesScreen: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="actions mt-1">
+                  <div className="flex flex-row-reverse justify-end gap-5">
                     {isUnread && (
-                      <Button size="sm" variant="outline" onClick={() => markNotificationRead(notif.id)}>
+                      <button type="button" className="link small" onClick={() => void markNotificationRead(notif.id)}>
                         Mark read
-                      </Button>
+                      </button>
                     )}
                     {safeHref(portalLink) ? (
                       <a

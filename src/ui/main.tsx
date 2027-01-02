@@ -6,6 +6,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { AppProvider } from './context/AppContext.js';
 import '@fontsource-variable/mona-sans/wdth.css';
 import './styles.css';
+import './phone.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

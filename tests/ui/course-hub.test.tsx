@@ -52,8 +52,8 @@ describe('course hub (fictional records only)', () => {
   it('points to the waiting courses from Home', () => {
     state.app.review = [waiting];
     render(<DashboardScreen/>);
-    expect(screen.getByText(/1 portal course is not confirmed by your VTOP timetable/)).toBeDefined();
-    expect(screen.getByRole('link', {name: 'Check now'}).getAttribute('href')).toBe('/deadlines');
+    expect(screen.getByText('Is 1 course yours?')).toBeDefined();
+    expect(screen.getByRole('link', {name: 'Check'}).getAttribute('href')).toBe('/deadlines');
   });
 
   it('lists every VTOP course with its teacher and class times', () => {

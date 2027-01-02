@@ -15,7 +15,7 @@ const dateFormat = new Intl.DateTimeFormat('en-IN', {weekday: 'long', day: 'nume
 export function ExamDetailScreen() {
   const {events, changes, selectedEventId, isLoading, timetable} = useApp();
   const exam = events.find(event => event.id === selectedEventId && event.origin === 'vtop');
-  const back = <Go className="link justify-self-start" to="exams"><ArrowLeft size={16} aria-hidden="true"/>All exams</Go>;
+  const back = <Go className="link justify-self-start only-wide" to="exams"><ArrowLeft size={16} aria-hidden="true"/>All exams</Go>;
   if (!exam) return <div className="page">
     {back}
     <div><h1>{isLoading ? 'Loading exam details…' : 'Exam unavailable'}</h1>
@@ -30,7 +30,7 @@ export function ExamDetailScreen() {
   const recorded = changes.filter(change => change.eventId === exam.id).map(change => ({
     fieldName: change.fieldName, previousValue: change.oldValue || '', newValue: change.newValue || '', detectedAt: change.detectedAt}));
   const onTimetable = timetable?.registrations.some(row => row.courseCode === exam.courseCode);
-  return <div className="page">
+  return <div className="page exam-page">
     {back}
     <header className="page-head"><div>
       <h1>{examName(exam)}{exam.courseTitle && exam.courseTitle !== exam.title ? `, ${exam.courseTitle}` : ''}</h1>

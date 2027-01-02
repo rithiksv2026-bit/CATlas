@@ -151,13 +151,13 @@ describe('UI Components Unit Tests', () => {
       };
 
       const { rerender } = render(
-        <VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />
+        <VtopConnectModal isOpen={true} onOtherWays={vi.fn()} onClose={vi.fn()} />
       );
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(screen.getByLabelText<HTMLInputElement>('VTOP username').value).toBe('21BCE1000');
 
-      rerender(<VtopConnectModal isOpen={false} onChallenge={vi.fn()} onClose={vi.fn()} />);
-      rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+      rerender(<VtopConnectModal isOpen={false} onOtherWays={vi.fn()} onClose={vi.fn()} />);
+      rerender(<VtopConnectModal isOpen={true} onOtherWays={vi.fn()} onClose={vi.fn()} />);
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(screen.getByLabelText<HTMLInputElement>('VTOP username').value).toBe('21BCE1000');
     });
@@ -189,7 +189,7 @@ describe('UI Components Unit Tests', () => {
       };
 
       try {
-        render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+        render(<VtopConnectModal isOpen={true} onOtherWays={vi.fn()} onClose={vi.fn()} />);
         await screen.findByText('Saved sign-in filled. Complete the VTOP check to continue.');
         expect(get).toHaveBeenCalledWith({ password: true, mediation: 'silent' });
         expect(screen.getByLabelText<HTMLInputElement>('VTOP username').value).toBe('22BCE2048');
@@ -224,7 +224,7 @@ describe('UI Components Unit Tests', () => {
       };
 
       try {
-        render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+        render(<VtopConnectModal isOpen={true} onOtherWays={vi.fn()} onClose={vi.fn()} />);
         await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
         expect(get).toHaveBeenCalledWith({ password: true, mediation: 'silent' });
         expect(screen.queryByRole('alert')).toBeNull();
@@ -246,14 +246,13 @@ describe('UI Components Unit Tests', () => {
         loginVtop: vi.fn(),
       };
 
-      const view = render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+      const view = render(<VtopConnectModal isOpen={true} onOtherWays={vi.fn()} onClose={vi.fn()} />);
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(screen.getByRole('heading', { name: 'Sign in to VTOP again' })).toBeDefined();
-      expect(screen.getByText('VTOP ends sessions after a while. Your saved exams and coursework are still here.')).toBeDefined();
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
 
       appState.mockApp.currentUser = { studentId: '21BCE1000', vtopConnected: false };
-      view.rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={vi.fn()} />);
+      view.rerender(<VtopConnectModal isOpen={true} onOtherWays={vi.fn()} onClose={vi.fn()} />);
       expect(screen.getByRole('heading', { name: 'Sign in with VTOP' })).toBeDefined();
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
     });
@@ -278,7 +277,7 @@ describe('UI Components Unit Tests', () => {
         loginVtop,
       };
 
-      const view = render(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={onClose} />);
+      const view = render(<VtopConnectModal isOpen={true} onOtherWays={vi.fn()} onClose={onClose} />);
       await screen.findByRole('img', { name: 'VTOP CAPTCHA' });
       expect(fetchVtopCaptcha).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('checkbox',{name:/automatically retry/i})).toBeNull();
@@ -294,7 +293,7 @@ describe('UI Components Unit Tests', () => {
         fetchVtopCaptcha,
         loginVtop,
       };
-      view.rerender(<VtopConnectModal isOpen={true} onChallenge={vi.fn()} onClose={onClose} />);
+      view.rerender(<VtopConnectModal isOpen={true} onOtherWays={vi.fn()} onClose={onClose} />);
 
       resolveLogin({ success: true });
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));

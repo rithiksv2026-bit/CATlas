@@ -1176,9 +1176,10 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   if (semesterId !== undefined && (!['vtop','all'].includes(source) || typeof semesterId !== 'string' || !/^CH\d{8,}$/.test(semesterId))) {
     return res.status(400).json({success:false,error:'INVALID_SEMESTER'});
   }
-  if (source==='all' && session.user.workspace && !academicSources.some(key=>getConnectors(session)[key].getSession())) {
+  // What the laptop's extension reads leaves no portal session here, so another device has to sign in itself.
+  if (session.user.workspace && !getConnectors(session).vtop.getSession() && !requestedSources(source).some(key=>getConnectors(session)[key].getSession())) {
     return res.status(409).json({success:false,error:'NO_DIRECT_CONNECTION',
-      message:'Refresh from CATlas Connect on your laptop, or connect LMS or VITOL here with your password.'});
+      message:source==='lms' || source==='vitol' ? `Connect ${source.toUpperCase()} with your password first.` : 'Sign in to VTOP to sync on this device.'});
   }
   const store = sharedStorage();
   if (store) {

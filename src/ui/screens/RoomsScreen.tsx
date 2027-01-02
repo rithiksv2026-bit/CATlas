@@ -85,21 +85,19 @@ export function RoomsScreen() {
       </ul>}
     </section>
 
-    <section className="panel tips-layout" aria-labelledby="tips-title">
+    {!classroomsLoading && !rooms.length && <section className="panel tips-layout" aria-labelledby="tips-title">
       <div className="classroom-tips-portrait">
         <img src={classroomBuddy} alt="Happy golden retriever smiling at you" width={590} height={428} decoding="async"/>
       </div>
       <div className="classroom-tips-copy">
         <h2 id="tips-title">Classroom tips</h2>
-        <p className="muted">Fetch deadlines together so your squad never misses a due date.</p>
         <ol className="steps">
-          <li><strong>Create or join.</strong> Make a class group or use an invite link or code.</li>
-          <li><strong>Invite your classmates.</strong> Open the group and tap Share invite.</li>
-          <li><strong>Plan together.</strong> Leaders and helpers publish reminders; members can suggest them.</li>
-          <li><strong>Stay on track.</strong> Check shared deadlines and mark your tasks done.</li>
+          <li>Create a group or join one.</li>
+          <li>Share the invite with your class.</li>
+          <li>Add deadlines everyone can see.</li>
         </ol>
       </div>
-    </section>
+    </section>}
 
     <Modal isOpen={dialog !== null} onClose={() => { if (!busy) setDialog(null); }} closeDisabled={busy} title={creating ? 'Create a class group' : 'Join a class group'}>
       {dialog && <form key={dialog} className="grid gap-4" onSubmit={event => void submit(event, dialog)}>

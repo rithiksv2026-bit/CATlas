@@ -184,7 +184,7 @@ describe('CATlas Connect pairing and intake', () => {
   it('explains what to do when a workspace has nothing to sync from here', async () => {
     const response = await call('/api/v1/sync', {source: 'all'}, {Cookie: await workspace()});
     expect(response.status).toBe(409);
-    expect((await response.json()).message).toContain('CATlas Connect');
+    expect(await response.json()).toMatchObject({error: 'NO_DIRECT_CONNECTION', message: 'Sign in to VTOP to sync on this device.'});
   });
   it('lets only the portals use a bookmark key from another site, and gives the key no other power', async () => {
     const cookie = await workspace();
