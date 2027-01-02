@@ -1,5 +1,5 @@
 import {retryAfterAt} from '../retryAfter.js';
-import { assessmentDetails, calendarLinkDates, moduleSectionTeacher, courseInstructorNames, courseMaterials } from './assessmentHtml.js';
+import { assessmentDetails, calendarLinkDates, moduleSectionTeacher, courseInstructorNames, courseItems, unopenedSections } from './assessmentHtml.js';
 import {isTransientHttpStatus,isTransientNetError,mergeCookies,inputValue} from '../portalHtml.js';
 import {MOODLE_HOSTS} from './hosts.js';
 import {MoodleError} from './moodleError.js';
@@ -178,9 +178,25 @@ export class MoodleClient {
     return moduleSectionTeacher(await this.coursePage(session,courseId,timeout),moduleId);
   }
 
+  /** Some section pages of a course could not be read. */
+  sectionsIncomplete = false;
+
   async materials(session: MoodleSession, courseId: number, timeout: number) {
     if (session.host !== this.host) fail('AUTH_EXPIRED','University session belongs to another portal.');
-    return courseMaterials(await this.coursePage(session,courseId,timeout),this.host);
+    const deadline = Date.now() + timeout * 2;
+    const html = await this.coursePage(session,courseId,timeout);
+    const items = new Map(courseItems(html,this.host).map(item => [item.moduleId,item]));
+    for (const path of unopenedSections(html,this.host,courseId)) {
+      const left = Math.min(timeout,deadline-Date.now());
+      if (left <= 0) { this.sectionsIncomplete = true; break; }
+      try {
+        for (const item of courseItems(await this.request(path,session.cookies,undefined,undefined,left),this.host)) items.set(item.moduleId,item);
+      } catch (error) {
+        if (error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code)) throw error;
+        this.sectionsIncomplete = true;
+      }
+    }
+    return [...items.values()];
   }
 
   private async coursePage(session: MoodleSession, courseId: number, timeout: number) {
@@ -188,7 +204,7 @@ export class MoodleClient {
     if (html === undefined) {
       html = await this.request(`/course/view.php?id=${courseId}`,session.cookies,undefined,undefined,timeout);
       // Course pages can be large. Avoid retaining an unbounded set of responses.
-      if (this.coursePages.size < 10 && html.length < 512_000) this.coursePages.set(courseId,html);
+      if (this.coursePages.size < 14 && html.length < 512_000) this.coursePages.set(courseId,html);
     }
     return html;
   }

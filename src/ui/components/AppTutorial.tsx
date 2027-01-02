@@ -11,11 +11,11 @@ export const tutorialSteps = [
   },
   {
     id: 'calendar', title: 'Plan your week', icon: CalendarDays,
-    description: <>Check <strong>Courses</strong> for your weekly timetable, <strong>Exams</strong> for dates and revision lists, and <strong>Deadlines</strong> for confirmed LMS and VITOL work. Open <strong>Calendar</strong> and choose <strong>Add event</strong> for personal plans.</>,
+    description: <>Check <strong>Exams &amp; deadlines</strong> (called <strong>Upcoming</strong> on phones) for exam dates, revision lists, and confirmed LMS and VITOL work, and <strong>Courses</strong> for your weekly timetable. Open <strong>Calendar</strong> in the main bar and choose <strong>Add event</strong> for personal plans.</>,
   },
   {
     id: 'rooms', title: 'Share class reminders', icon: Users,
-    description: <>Open <strong>Classrooms</strong> to create a group, join an invite, or share a reminder. You’ll find it under More on phones and in the sidebar on laptops.</>,
+    description: <>Open <strong>Classrooms</strong> to create a group, join an invite, or share a reminder. You will find both <strong>Classrooms</strong> and <strong>Calendar</strong> in the main bar on phones and in the sidebar on laptops.</>,
   },
   {
     id: 'help', title: 'Find help any time', icon: CircleHelp,

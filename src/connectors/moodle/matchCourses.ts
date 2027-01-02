@@ -78,21 +78,22 @@ export const publishedTeachers = (teachers = '') => [...new Set(teachers.split('
   .map(name => stripStaffIdentifier(name.replace(/^[^:]*:\s*/, '').trim()))
   .filter(name => name && !/\b(?:admin(?:istrator)?|support|help\s?desk)\b/i.test(name)))].slice(0, 10);
 
+function termOf(value:string) {
+  // The portals write the same term as "Winter Semester 2026-27", "WINTER SEMESTER - 2026–2027" and "WINSEM 2026-27".
+  const found=/\b(win(?:ter)?|fall|summer)(?:\s*sem(?:ester)?)?\s*[-–—:]?\s*(20\d{2})\s*[-–—/]\s*(?:20)?(\d{2})\b/i.exec(value);
+  return found ? [found[1]!.toLowerCase().startsWith('win')?'winter':found[1]!.toLowerCase(),found[2],found[3],/\bindustry\b/i.test(value)?'industry':/\bspecial\b/i.test(value)?'special':'regular'].join(':') : undefined;
+}
+
 /** A unique enrolled Moodle shell can identify a subject, not a faculty section.
  * VITOL also publishes its term in the shell title; require it to match VTOP.
  */
 export function matchCourseSubjects(courses:MoodleCourse[], registrations:TimetableRegistration[], semesterLabel?:string, requireTerm=false) {
   const codes=[...new Set(registrations.map(row=>row.courseCode))];
-  const term=(value:string)=>{
-    // The portals write the same term as "Winter Semester 2026-27", "WINTER SEMESTER - 2026–2027" and "WINSEM 2026-27".
-    const found=/\b(win(?:ter)?|fall|summer)(?:\s*sem(?:ester)?)?\s*[-–—:]?\s*(20\d{2})\s*[-–—/]\s*(?:20)?(\d{2})\b/i.exec(value);
-    return found ? [found[1]!.toLowerCase().startsWith('win')?'winter':found[1]!.toLowerCase(),found[2],found[3],/\bindustry\b/i.test(value)?'industry':/\bspecial\b/i.test(value)?'special':'regular'].join(':') : undefined;
-  };
-  const termKey=semesterLabel?term(semesterLabel):undefined;
+  const termKey=semesterLabel?termOf(semesterLabel):undefined;
   const matches=new Map<number,string>();
   for(const course of courses){
     const title=normalize([course.fullname,course.shortname,course.idnumber].filter(Boolean).join(' '));
-    if(requireTerm && (!termKey || term(course.fullname)!==termKey))continue;
+    if(requireTerm && (!termKey || termOf(course.fullname)!==termKey))continue;
     const candidates=codes.filter(code=>hasCode(title,code));
     if(candidates.length===1)matches.set(course.id,candidates[0]!);
   }
@@ -152,4 +153,18 @@ export function matchCourses(courses: MoodleCourse[], registrations: TimetableRe
     }
   }
   return new Map([...proposals].filter(([id]) => !ambiguous.has(id)).map(([id, match]) => [id, match.registration]));
+}
+
+/** Every enrolled page taught by the student's own teacher. Theory and lab of one subject often have a page each, and
+ * both belong to the student. Code and teacher must still fit VTOP, and a page that names another term is left out. */
+export function matchTeacherPages(courses:MoodleCourse[], registrations:TimetableRegistration[], semesterLabel?:string) {
+  const matches=matchCourses(courses,registrations,true);
+  const current=semesterLabel?termOf(semesterLabel):undefined;
+  for(const course of courses){
+    const term=termOf(course.fullname);
+    if(matches.has(course.id)||(term&&current&&term!==current))continue;
+    const own=matchCourses([course],registrations,true).get(course.id);
+    if(own)matches.set(course.id,own);
+  }
+  return matches;
 }

@@ -141,3 +141,29 @@
 :is(.section, form, .u-card-stack, .u-options-meta, .only-narrow) > details > summary::before { content: ''; width: 7px; height: 7px; margin: 0 5px 0 2px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s var(--ease); }
 :is(.section, form, .u-card-stack, .u-options-meta, .only-narrow) > details[open] > summary::before { transform: rotate(45deg); }
 :is(.section, form, .u-card-stack, .u-options-meta, .only-narrow) > details[open] > summary { margin-bottom: 10px; }
+
+/* Home: the next exam, deadline and holiday. The time left is the largest thing in each card */
+.ahead { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.ahead > li { display: grid; min-width: 0; }
+.ahead [data-line=room] { --c: var(--room-text); --c-soft: var(--room-soft); }
+.ahead-card { display: grid; align-content: start; gap: 3px; min-height: 168px; padding: 18px 20px; border-radius: 22px; background: linear-gradient(155deg, var(--c-soft), var(--surface) 78%); color: inherit; text-decoration: none; transition: transform .2s var(--ease); }
+.ahead-card:hover { transform: translateY(-3px); }
+.ahead-label { color: var(--c); font-size: .8438rem; font-weight: 600; }
+.ahead-left { margin: 6px 0 auto; color: var(--c); font-size: 1.125rem; font-weight: 600; line-height: 1.1; }
+.ahead-left b { font-size: 2.75rem; font-weight: 640; font-stretch: 110%; letter-spacing: -.045em; }
+.ahead-card > strong { margin-top: 10px; font-size: 1.0625rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ahead-card[data-empty] { background: var(--surface); }
+.ahead-card[data-empty] > strong { margin-top: auto; }
+.ahead-foot { color: var(--ink-2); font-size: .875rem; line-height: 1.35; }
+.sheet-type > b { margin-left: auto; padding: 1px 8px; border-radius: 99px; background: var(--glow); color: #000; font-size: .75rem; font-weight: 650; }
+.posts-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+@media (max-width: 860px) {
+  .ahead { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ahead > li:nth-child(3) { grid-column: 1 / -1; }
+  .ahead-card { min-height: 158px; padding: 15px 16px; }
+  .ahead > li:nth-child(3) .ahead-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 0; }
+  .ahead > li:nth-child(3) .ahead-left { grid-area: 1 / 2 / span 3; margin: 0; }
+  .ahead > li:nth-child(3) strong { margin-top: 2px; }
+  .ahead-left b { font-size: 2.25rem; }
+}
+@media (prefers-reduced-motion: reduce) { .ahead-card { transition: none; } .ahead-card:hover { transform: none; } }
