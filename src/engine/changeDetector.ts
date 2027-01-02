@@ -193,7 +193,8 @@ export class ChangeDetector {
     };
 
     this.repository.saveEvent(updatedEvent);
-    this.repository.saveFieldChanges(fieldChanges);
+    // Course material only changes between open and locked, which is not news.
+    if (updatedEvent.kind !== 'material') this.repository.saveFieldChanges(fieldChanges);
 
     const versionRecord: EventVersion = {
       id: versionId,
@@ -207,7 +208,7 @@ export class ChangeDetector {
     this.repository.saveVersion(versionRecord);
 
     // Generate notifications for changed event
-    this.notificationGenerator.notifyChangedEvent(updatedEvent, existing, fieldChanges);
+    if (updatedEvent.kind !== 'material') this.notificationGenerator.notifyChangedEvent(updatedEvent, existing, fieldChanges);
 
     return {
       hasChanged: true,
@@ -273,6 +274,9 @@ export class ChangeDetector {
     const seenSourceIds = new Set<string>();
     const scopeKey=(event:CanonicalEvent)=>JSON.stringify([event.origin,event.ownerUserId,event.semesterId??null]);
     const latestByScope=new Map<string,number>();
+
+    // Course material that the portal locks for this student only matters when an earlier sync saved it.
+    incomingEvents = incomingEvents.filter(ev => ev.kind !== 'material' || ev.status !== 'cancelled' || this.repository.getBySourceEventId(ev.sourceEventId, ev.ownerUserId));
 
     const isNews = this.newsFilter(incomingEvents);
     const uploads = new Map<string, CanonicalEvent[]>();

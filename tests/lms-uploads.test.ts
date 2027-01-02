@@ -76,4 +76,33 @@ describe('everything a teacher posts on LMS', () => {
     const items = await client.materials({host: HOST, cookies: [], sesskey: 'x', userId: 5} as any, 7, 5000);
     expect(items.map(item => item.title)).toEqual(['Unit 1 slides', 'Recording']);
   });
+  it('marks what Moodle locks for another group, and keeps what the student can open', () => {
+    const notice = (group: string) => `<div class="availabilityinfo isrestricted"><span class="badge">Restricted</span> Not available unless: You belong to <strong>${group}</strong></div>`;
+    const html = `<ul><li id="section-1" class="section"><ul>
+      <li class="activity folder modtype_folder" id="module-51"><span class="instancename">Other notes<span class="accesshide"> Folder</span></span>${notice('Irene Somebody')}</li>
+      <li class="activity folder modtype_folder" id="module-52"><a href="https://${HOST}/mod/folder/view.php?id=52"><span class="instancename">My notes</span></a></li>
+      <li class="activity label modtype_label" id="module-53"><p>Slides</p><div>Not available unless: The activity <a href="https://${HOST}/mod/quiz/view.php?id=9">Quiz</a> is complete</div></li>
+      <li class="activity folder modtype_folder" id="module-54"><span class="instancename">Nothing to open</span></li></ul></li>
+      <li id="section-2" class="section"><div class="availabilityinfo">Not available unless: You belong to Irene Somebody</div><ul>
+      <li class="activity resource modtype_resource" id="module-55"><span class="instancename">Other slides</span></li></ul></li></ul>`;
+    expect(courseItems(html, HOST).map(({moduleId, locked}) => [moduleId, !!locked])).toEqual([['51', true], ['52', false], ['53', true], ['55', true]]);
+  });
+  it('never saves locked items, quietly hides ones saved earlier, and announces one that opens later', async () => {
+    const items = [file(11, 'Other notes', 'folder'), file(12, 'My notes', 'folder')];
+    const data = new AcademicEventRepository(), detector = new ChangeDetector(data, new NotificationGenerator(data));
+    const connector = connected([{id: 7, fullname: 'TEST1001 Fictional Physics', teacher: 'Iris Example', items}]);
+    const sync = async () => {
+      detector.processBatch('lms', (await connector.sync({studentId: 'S', timetable})).normalizedEvents);
+      return settlePortalWork(data.getAllEvents('S'), [], timetable).shown.map(item => item.title).sort();
+    };
+    expect(await sync()).toEqual(['My notes', 'Other notes']);
+    items[0] = {...items[0], locked: true};
+    items.push({...file(13, 'Opens later'), locked: true});
+    expect(await sync()).toEqual(['My notes']);
+    expect(data.getAllEvents('S')).toHaveLength(2);
+    expect(data.getAllNotifications('S')).toEqual([]);
+    items[2] = file(13, 'Opens later');
+    expect(await sync()).toEqual(['My notes', 'Opens later']);
+    expect(data.getAllNotifications('S')).toHaveLength(1);
+  });
 });

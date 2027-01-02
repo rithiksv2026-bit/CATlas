@@ -72,6 +72,7 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
 
   for (const event of events) {
     if (event.origin !== 'lms' && event.origin !== 'vitol') { shown.push(event); continue; }
+    if (event.kind === 'material' && event.status === 'cancelled') continue; // Locked for this student on the portal.
     const course = portalCourseOf(event);
     const hold = (reason: ReviewReason) => {
       if (isOver(event, now) || (course && timetable && !ownClasses(course.title, course.teachers, registrations).length)) return;
