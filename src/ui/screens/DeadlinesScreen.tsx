@@ -10,10 +10,10 @@ import type {CanonicalEvent, SourceStatusReport} from '../types.js';
 const TABS = [{source: 'lms', to: 'assignments', name: 'LMS', what: 'assignments'}, {source: 'vitol', to: 'quizzes', name: 'VITOL', what: 'quizzes'}] as const;
 
 function statusNote(name: string, report?: SourceStatusReport) {
-  if (report?.status === 'auth_required') return `${name} signed you out. Sign in again under Sources to get new work.`;
-  if (report?.lastErrorCode === 'RATE_LIMITED') return `${name} asked CATlas to slow down. Wait a few minutes, then sync again.`;
-  if (report?.status === 'degraded') return 'Some courses could not be read. What CATlas could confirm is shown. Sync again to refresh.';
-  if (!report?.isConfigured) return `${name} is not connected. Connect it under Sources.`;
+  if (report?.status === 'auth_required') return `${name} signed you out.`;
+  if (report?.lastErrorCode === 'RATE_LIMITED') return `${name} is busy. Sync again in a few minutes.`;
+  if (report?.status === 'degraded') return 'Some courses could not be read. Sync again.';
+  if (!report?.isConfigured) return `${name} is not connected.`;
 }
 
 function WorkRows({items}: {items: CanonicalEvent[]}) {
@@ -40,14 +40,14 @@ export function DeadlinesScreen({source: asked}: {source?: 'lms' | 'vitol'}) {
   const passed = rest.filter(event => !finished.includes(event) && !undated.includes(event)).sort((a, b) => (b.dueAt ?? b.startsOn ?? '').localeCompare(a.dueAt ?? a.startsOn ?? ''));
   const note = statusNote(tab.name, report);
   return <div className="page">
-    <header className="page-head"><div><h1>Deadlines</h1><p>Only work from courses that your VTOP timetable confirms.</p></div></header>
+    <header className="page-head"><div><h1>Deadlines</h1></div></header>
     <nav className="tabs" aria-label="Deadline sources">{TABS.map(item => <Go key={item.source} to={item.to} aria-current={item.source === source ? 'page' : undefined}>
       {item.name} {item.what}<span className="num">{stops.filter(stop => stop.line === item.source).length + review.filter(course => course.source === item.source).length || ''}</span>
     </Go>)}</nav>
     {note && <div className="notice" data-tone={report?.isConfigured ? 'warn' : undefined} role="status"><p>{note}</p><Go className="link" to="sources">Open Sources</Go></div>}
     <ReviewTray source={asked}/>
     <section className="section" aria-label={`Upcoming ${tab.what}`}>
-      {ahead.length ? <StopList stops={ahead} showSource={false}/> : !note && <div className="empty"><p>{report?.lastSuccessfulSyncAt ? `No ${tab.what} are due. New ones appear here after a sync.` : `Sync ${tab.name} to check for ${tab.what}.`}</p></div>}
+      {ahead.length ? <StopList stops={ahead} showSource={false}/> : !note && <div className="empty"><p>{report?.lastSuccessfulSyncAt ? `No ${tab.what} due.` : `Sync ${tab.name} to check for ${tab.what}.`}</p></div>}
     </section>
     {([['No date published', undated], ['Past their deadline', passed], ['Finished', finished]] as const).map(([name, items]) => items.length > 0 &&
       <section key={name} className="section" aria-label={name}><details open={name === 'No date published'}><summary className="font-semibold">{name} <span className="faint num">{items.length}</span></summary><WorkRows items={items}/></details></section>)}

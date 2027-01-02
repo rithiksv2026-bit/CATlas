@@ -106,6 +106,7 @@ interface AppContextType {
   // Actions
   refreshData: () => Promise<void>;
   syncSource: (source?: 'vtop' | 'lms' | 'vitol' | 'all', semesterId?: string) => Promise<void>;
+  syncWithoutVtop: () => Promise<void>;
   syncJob: SyncJobView | null;
   syncInProgress: boolean;
   captchaPromptCount: number;
@@ -432,7 +433,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const anySynced = hasSyncedSource(job.results);
         const vtopCaptcha = vtopRequiresCaptcha({ results: job.results });
         const feedback = syncFeedback(job.results, allOk || anySynced, vtopCaptcha, signInsLocked.current);
-        if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+        if (vtopCaptcha && !withoutVtop.current) setCaptchaPromptCount(count => count + 1);
         if (feedback) setFeedbackMessage(feedback);
         else {
           const msg = typeof job.message === 'string' ? job.message.trim() : '';
@@ -477,8 +478,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string) => {
+  // Set while the student chose to sync without VTOP, so that its expired session does not ask for a sign-in again.
+  const withoutVtop = useRef(false);
+  const syncWithoutVtop = () => syncSource('all', undefined, true);
+  const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string, skipVtop = false) => {
     if (!navigator.onLine || syncLock.current || syncJobRef.current) return;
+    withoutVtop.current = skipVtop;
     // Portals that were read by the extension are refreshed by it, in this browser.
     const wanted = source === 'all' ? Object.values(sourceReports) : [sourceReports[source]];
     if (!semesterId && connectInstalled() && (extensionLinked.current ?? wanted.some(report => report?.connectionMethod === 'companion'))) {
@@ -505,6 +510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (data?.health) setHealth(data.health);
       if (res.status === 401) { await refreshData(); return; }
       if (!data) throw new Error('Sync unavailable');
+      if (data.error === 'NO_DIRECT_CONNECTION' && (source === 'all' || source === 'vtop')) { setCaptchaPromptCount(count => count + 1); return; }
       if ((res.status === 202 || res.status === 409) && data.job) {
         setSyncJob(data.job);
         setFeedbackMessage(res.status===409?{text:data.message||'Another academic sync is already running.',type:'warning'}:null);
@@ -517,7 +523,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       const vtopCaptcha = vtopRequiresCaptcha({ statusReports: data.statusReports, failures: data.failures, results: data.results });
       const feedback = syncFeedback(data.results, data.success || anySynced, vtopCaptcha, signInsLocked.current);
-      if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+      if (vtopCaptcha && !withoutVtop.current) setCaptchaPromptCount(count => count + 1);
       if (feedback) {
         setFeedbackMessage(feedback);
         if (data.statusReports) setSourceReports(data.statusReports);
@@ -1168,6 +1174,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         feedbackMessage,
         refreshData,
         syncSource,
+        syncWithoutVtop,
         syncInProgress,
         syncJob,
         captchaPromptCount,

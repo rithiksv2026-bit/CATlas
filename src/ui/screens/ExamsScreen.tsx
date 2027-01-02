@@ -5,6 +5,7 @@ import {StatusBadge} from '../components/Badge.js';
 import {Go} from '../components/Go.js';
 import {daysAway} from '../components/StopList.js';
 import {StudyProgress} from '../components/StudyList.js';
+import {PhoneTickets, usePhone} from '../components/Phone.js';
 import {useApp} from '../context/AppContext.js';
 import {clock, examName, isPastExam} from '../courses.js';
 import type {CanonicalEvent} from '../types.js';
@@ -16,6 +17,7 @@ const dateText = (day?: string, options: Intl.DateTimeFormatOptions = {weekday: 
 const bySchedule = (a: CanonicalEvent, b: CanonicalEvent) => `${a.startsOn} ${a.startsAt || ''}`.localeCompare(`${b.startsOn} ${b.startsAt || ''}`);
 
 export function ExamTable({exams, past = false, oneCourse = false}: {exams: CanonicalEvent[]; past?: boolean; /** On a course page every row has the same course, so each row names its exam. */ oneCourse?: boolean}) {
+  if (usePhone()) return <PhoneTickets exams={exams} oneCourse={oneCourse}/>;
   return <table className="table exams">
     <thead><tr><th scope="col">Date</th><th scope="col">{oneCourse ? 'Exam' : 'Course'}</th><th scope="col">Room and seat</th><th scope="col">{past ? 'Status' : 'Revision'}</th></tr></thead>
     <tbody>{exams.map(exam => {
@@ -24,8 +26,8 @@ export function ExamTable({exams, past = false, oneCourse = false}: {exams: Cano
         <td className="num"><strong className="font-semibold">{dateText(exam.startsOn)}</strong>
           <p className="small muted">{exam.startsAt ? `${clock(exam.startsAt)}${exam.endsAt ? ` to ${clock(exam.endsAt)}` : ''}` : 'Time not published'}</p></td>
         <td><Go className="row-title" to="exam-detail" params={{eventId: exam.id}}>{oneCourse ? examName(exam) : exam.courseTitle || exam.title}</Go>
-          <p className="small muted">{exam.courseCode}{!past && exam.startsOn ? `, ${daysAway(exam.startsOn).toLowerCase()}` : ''}</p></td>
-        <td>{exam.venue ? <>{exam.venue}<p className="small muted">{exam.seatNo ? `Seat ${exam.seatNo}` : 'Seat not published'}</p></> : <span className="muted">Not published</span>}</td>
+          <p className="small muted">{past || !exam.startsOn ? exam.courseCode : daysAway(exam.startsOn)}</p></td>
+        <td>{exam.venue ? <>{exam.venue}<p className="small muted">{exam.seatNo ? `Seat ${exam.seatNo}` : 'Seat not published'}</p></> : <span className="muted">Room not published</span>}</td>
         <td>{exam.status === 'cancelled' ? <StatusBadge status="cancelled"/> : past ? <StatusBadge status="completed"/> : <div className="grid gap-1.5" style={{minWidth: 110}}>
           {timing === 'active' ? <span className="tag" data-tone="info">Under way</span> : exam.status === 'moved' ? <StatusBadge status="rescheduled"/> : exam.status === 'unconfirmed_missing' ? <span className="tag" data-tone="warn">Missing from VTOP</span> : null}
           <StudyProgress exam={exam} bar/>
@@ -47,13 +49,13 @@ export function ExamsScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
   const vtop = sourceReports.vtop, signedOut = vtop?.status === 'auth_required' || vtop?.status === 'unconfigured';
   const names = [...new Set(upcoming.map(examGroup))];
   return <div className="page">
-    <header className="page-head"><div><h1>Exams</h1><p>Dates, rooms and seats as VTOP publishes them.</p></div></header>
+    <header className="page-head"><div><h1>Exams</h1></div></header>
     <section aria-label="Upcoming exams" className="stack">
       {names.map(name => <div key={name} className="section"><h2>{name}</h2><ExamTable exams={upcoming.filter(exam => examGroup(exam) === name)}/></div>)}
       {!upcoming.length && <div className="empty">
         <p>{signedOut
-          ? isOffline ? 'Go online to check for new exams.' : vtop?.lastSuccessfulSyncAt ? 'No upcoming exams in your saved schedule. Sign in to VTOP to check for new ones.' : 'Sign in to VTOP to see your exams, rooms and seats.'
-          : vtop?.lastErrorMessage || (vtop?.status === 'live_synced' ? 'VTOP has not published any upcoming exams.' : 'Sync VTOP to check for upcoming exams.')}</p>
+          ? isOffline ? 'Go online to check for new exams.' : vtop?.lastSuccessfulSyncAt ? 'No upcoming exams saved.' : 'Sign in to VTOP to see your exams.'
+          : vtop?.lastErrorMessage || (vtop?.status === 'live_synced' ? 'No exams published yet.' : 'Sync to check for exams.')}</p>
         {signedOut && !isOffline && onOpenVtop && !syncJob && <Button onClick={onOpenVtop}>Sign in to VTOP</Button>}
       </div>}
     </section>

@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
+import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import { useApp } from '../context/AppContext.js';
 import { safeHref } from '../format.js';
 import { SourceMark } from '../components/Badge.js';
 import { Button } from '../components/Button.js';
 import { Go } from '../components/Go.js';
 import { Modal } from '../components/Modal.js';
-import { LastSuccessfulSync } from '../components/LastSuccessfulSync.js';
 import { PlannerEventForm } from '../components/PlannerEventForm.js';
 import type { PersonalEvent } from '../../domain/classrooms.js';
 import { getExamTiming, isVisibleOfficialExam } from '../../domain/examVisibility.js';
@@ -100,6 +100,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
   const [view, setView] = useState<typeof views[number]>('Month');
   const [source, setSource] = useState<typeof sources[number][0]>('all');
   const [selected, setSelected] = useState(today);
+  const [filtering, setFiltering] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<PersonalEvent | null>(null);
   const [removing, setRemoving] = useState<string>();
@@ -334,7 +335,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
   );
 
   return (
-    <div className="page">
+    <div className="page cal-page">
       <Modal isOpen={adding || !!editing} onClose={() => { setAdding(false); setEditing(null); }}
         title={editing ? 'Edit personal event' : 'Add to calendar'}>
         <PlannerEventForm key={editing?.id ?? 'add'} date={editing?.date ?? selected} existing={editing ?? undefined}
@@ -344,10 +345,12 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
       <header className="page-head">
         <div>
           <h1>{view === 'Agenda' ? 'Agenda' : monthLabel.format(asDate(selected))}</h1>
-          <p>Exams, deadlines, academic calendar and personal events.</p>
         </div>
-        <div className="actions">
-          <Button size="sm" disabled={isOffline} leftIcon={<Plus size={16} aria-hidden="true"/>} onClick={() => setAdding(true)}>Add event</Button>
+        <div className="actions cal-head-actions">
+          <div className="cal-tools">
+            <button type="button" className="icon-btn only-narrow" aria-label="Filter" aria-expanded={filtering} onClick={() => setFiltering(!filtering)}><SlidersHorizontal size={18} className="mx-auto" aria-hidden="true"/></button>
+            <Button size="sm" aria-label="Add event" disabled={isOffline} leftIcon={<Plus size={16} aria-hidden="true"/>} onClick={() => setAdding(true)}><span className="only-wide">Add event</span></Button>
+          </div>
           {view !== 'Agenda' && (
             <div className="segmented" role="group" aria-label="Change dates">
               <button type="button" aria-label={view === 'Week' ? 'Previous week' : 'Previous month'} onClick={() => movePeriod(-1)}>
@@ -367,19 +370,16 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
         </div>
       </header>
 
-      <div className="notice">
+      {(syncingExams || loadingAcademicGroup || (!isOffline && (needsReconnect || needsConnection || examSync?.lastErrorMessage || examSync?.status === 'degraded'))) && <div className="notice">
         <p role="status">
-          <strong>VTOP exams: </strong>
           {syncingExams
             ? syncJob.status === 'running' ? 'Syncing…' : syncJob.message || 'Waiting to sync…'
-            : <LastSuccessfulSync at={examSync?.lastSuccessfulSyncAt}/>}
-          {!isOffline && !syncingExams && (needsReconnect || examSync?.lastErrorMessage) && <span className="block mt-1">
+            : needsConnection && 'VTOP is not connected.'}
+          {!isOffline && !syncingExams && (needsReconnect || examSync?.lastErrorMessage) && <span>
             {(needsReconnect || examSync?.lastErrorCode === 'AUTH_EXPIRED' || examSync?.lastErrorCode === 'SESSION_UNVERIFIED')
-              ? 'VTOP signed you out. Sign in again for calendar updates.'
+              ? <>VTOP signed you out. <LastSuccessfulSync at={examSync?.lastSuccessfulSyncAt}/></>
               : 'Latest sync failed.'}
-            {events.some(event => event.origin === 'vtop') && ' Showing saved exams.'}
           </span>}
-          {displayedAcademicEntries.length > 0 && <span className="block mt-1 small muted">Academic calendar synced, {displayedAcademicEntries.length} {displayedAcademicEntries.length === 1 ? 'entry' : 'entries'}</span>}
           {loadingAcademicGroup && (
             <span className="block mt-1 small" style={{color: 'var(--brand)'}}>
               Loading {groupLabelById.get(loadingAcademicGroup) || loadingAcademicGroup}…
@@ -392,9 +392,9 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
             {needsReconnect ? 'Sign in to VTOP' : needsConnection ? 'Connect VTOP' : 'Retry VTOP sync'}
           </Button>
         )}
-      </div>
+      </div>}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="cal-filters flex flex-wrap items-center justify-between gap-3" data-open={filtering || undefined}>
         <div className="filters" role="group" aria-label="Filter by source">
           {sources.map(([value, label]) => (
             <button key={value} type="button" aria-pressed={source === value} onClick={() => setSource(value)}>
@@ -503,7 +503,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
           <section ref={dateDetails} id="cal-date-details" className="section" tabIndex={-1} aria-label="Selected date">
             <div className="section-head">
               <h2><time dateTime={selected}>{dayLabel.format(asDate(selected))}</time></h2>
-              <span className="faint num">{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</span>
+              {selectedEvents.length > 0 && <span className="faint num">{selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</span>}
             </div>
             {selectedEvents.length ? renderEvents(selectedEvents) : <div className="empty"><p>{emptyMessage}</p></div>}
             <button className="link small narrow-link justify-self-start" type="button" onClick={() => {

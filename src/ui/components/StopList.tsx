@@ -5,8 +5,8 @@ import {safeHref} from '../format.js';
 import {byDay, dayDistance, type Stop} from '../timeline.js';
 import {SourceMark} from './Badge.js';
 import {Go} from './Go.js';
+import {PhoneStops, usePhone} from './Phone.js';
 
-const FIRST = 8;
 const longDay = (day: string) => new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata'});
 export function daysAway(day: string, now?: number) {
   const days = dayDistance(day, now);
@@ -14,10 +14,11 @@ export function daysAway(day: string, now?: number) {
 }
 
 /** Exams and deadlines in the order they arrive, grouped by day. */
-export function StopList({stops, showSource = true, arrived}: {stops: Stop[]; showSource?: boolean; arrived?: Set<string>}) {
+export function StopList({stops, showSource = true, arrived, first = 8}: {stops: Stop[]; showSource?: boolean; first?: number; arrived?: Set<string>}) {
   const [all, setAll] = useState(false);
-  return <div>
-    {byDay(all ? stops : stops.slice(0, FIRST)).map(({day, stops: items}) => <div key={day} className="day">
+  if (usePhone()) return <PhoneStops stops={stops} first={first} arrived={arrived}/>;
+  return <div className="stops">
+    {byDay(all ? stops : stops.slice(0, first)).map(({day, stops: items}) => <div key={day} className="day">
       <h3 className="day-name"><time dateTime={day}>{longDay(day)}</time><span>{daysAway(day)}</span></h3>
       <ul className="rows">{items.map(stop => {
         const {event, line} = stop, href = safeHref(event.submissionUrl);
@@ -36,6 +37,6 @@ export function StopList({stops, showSource = true, arrived}: {stops: Stop[]; sh
         </li>;
       })}</ul>
     </div>)}
-    {stops.length > FIRST && <button type="button" className="link mt-4" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${stops.length}`}</button>}
+    {stops.length > first && <button type="button" className="link mt-4" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${stops.length}`}</button>}
   </div>;
 }

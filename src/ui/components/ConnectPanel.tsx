@@ -30,9 +30,8 @@ function PhoneBookmark({onCreated}: {onCreated: () => Promise<void>}) {
     try { await navigator.clipboard.writeText(address); setCopied(true); }
     catch { setError('Copying is blocked here. Press and hold the address below to copy it.'); }
   };
-  return <div className="section">
-    <h3>Only have a phone?</h3>
-    <p className="muted prose">Use a CATlas bookmark. You sign in to VTOP in your phone's browser, tap the bookmark, and your exams are saved here. It works with reCAPTCHA because you complete it yourself.</p>
+  return <div className="only-narrow"><details className="connect-more" open={address ? true : undefined}><summary>VTOP keeps asking for reCAPTCHA?</summary><div className="section mt-3">
+    <p className="muted prose">Sign in on VTOP's own page, then tap a CATlas bookmark to save your exams here.</p>
     {!address ? <Button className="justify-self-start" size="sm" variant="outline" onClick={() => void create()}>Make my bookmark</Button> : <>
       <ol className="steps">
         <li><strong>Copy the bookmark address.</strong> <Button size="sm" variant="outline" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy address'}</Button></li>
@@ -40,10 +39,10 @@ function PhoneBookmark({onCreated}: {onCreated: () => Promise<void>}) {
         <li><strong>Sign in to VTOP, LMS or VITOL.</strong> In Chrome, type CATlas in the address bar and tap the bookmark. In Safari, open Bookmarks and tap it.</li>
       </ol>
       <div className="field"><label htmlFor="bookmark-address">Bookmark address</label><input id="bookmark-address" className="input" readOnly value={address} onFocus={event => event.currentTarget.select()}/></div>
-      <p className="faint">Keep it private: it can add data to your schedule. You can remove it under Linked browsers.</p>
+      <p className="faint">Keep it private: it can add to your schedule.</p>
     </>}
     {error && <p role="alert" className="field-error">{error}</p>}
-  </div>;
+  </div></details></div>;
 }
 
 function PhoneLink() {
@@ -65,13 +64,13 @@ function PhoneLink() {
     const timer = window.setTimeout(() => { setCode(null); setImage(''); }, Math.max(0, code.expiresAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [code]);
-  return <div className="section">
+  return <div className="section only-wide">
     <h3>Open on your phone</h3>
-    {!code ? <><p className="muted prose">Scan once and your phone shows the same schedule, with nothing to sign in to.</p>
+    {!code ? <><p className="muted prose">Scan once. Nothing to sign in to.</p>
       <Button className="justify-self-start" size="sm" variant="outline" onClick={() => void create()}>Show phone code</Button></>
       : <div className="flex flex-wrap items-center gap-5">
         {image && <img src={image} width="168" height="168" className="rounded-lg" alt="QR code that opens this schedule on a phone"/>}
-        <p className="muted" style={{flex: '1 1 220px'}}>Scan with your phone's camera, or enter <strong className="num">{formatCode(code.code)}</strong> on its CATlas start page. It works once, for ten minutes. Anyone with this code can open your schedule.</p>
+        <p className="muted" style={{flex: '1 1 220px'}}>Scan with your phone's camera, or enter <strong className="num">{formatCode(code.code)}</strong> on its CATlas start page. Works once, for ten minutes. Don't share it.</p>
       </div>}
     {error && <p role="alert" className="field-error">{error}</p>}
   </div>;
@@ -96,10 +95,10 @@ export function ConnectPanel() {
   };
   const reading = portals.some(({id}) => status?.portals[id]?.state === 'reading' && Date.now() - status.portals[id]!.at < 240_000);
 
-  return <section className="stack" aria-labelledby="connect-title">
-    <div className="section">
+  return <section className="stack" aria-label="More ways to connect">
+    <div className="section only-wide">
       <h2 id="connect-title">CATlas Connect for your laptop</h2>
-      <p className="muted prose">The most reliable way to sync. This browser extension opens VTOP with your saved sign-in filled in, you type the CAPTCHA, and it reads VTOP, LMS and VITOL. Sign-ins stay encrypted in your browser. Only dates, rooms and course details are sent here.</p>
+      <p className="muted prose">The most reliable way to sync. It fills in your sign-in and you complete VTOP's check.</p>
       {linked ? <>
         <ul className="rows">{portals.map(({id, name, url}) => {
           const portal = status?.portals[id];
@@ -114,9 +113,8 @@ export function ConnectPanel() {
         {status?.vault === 'empty' && <p className="notice">Save your VTOP sign-in in the extension's window, and each sync only needs the CAPTCHA.</p>}
         {status?.vault === 'locked' && <p className="notice">Your saved sign-ins are locked. Open the extension and enter your PIN.</p>}
         <Button className="justify-self-start" size="sm" isLoading={reading} disabled={reading || isOffline} onClick={requestConnectSync}>Sync from this browser</Button>
-        <p className="faint prose">LMS and VITOL refresh by themselves about every 45 minutes while your browser is running. VTOP refreshes while a signed-in VTOP tab is open.</p>
       </> : installed ? <>
-        <p>The extension is installed. Link it once and it keeps this schedule up to date.</p>
+        <p>Installed. Link it once.</p>
         <Button className="justify-self-start" isLoading={linking} disabled={linking || isOffline} onClick={() => void link()}>Link this browser</Button>
       </> : <ol className="steps">
         <li><a className="link" href="/catlas-connect.zip" download><Download size={16} aria-hidden="true"/>Download the extension</a> for Chrome, Edge or Brave on a laptop, and unzip the file.</li>

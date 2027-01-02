@@ -29,7 +29,7 @@ function SavedSignIns() {
   return <section className="section" aria-labelledby="settings-signins">
     <h2 id="settings-signins">Saved sign-ins</h2>
     {status === null ? <p className="muted">This browser cannot keep sign-ins, so CATlas asks for them each time.</p>
-      : status?.state === 'empty' ? <p className="muted">Nothing is saved on this device. Tick "Remember my sign-in" when you sign in to VTOP.</p>
+      : status?.state === 'empty' ? <p className="muted">Nothing saved yet.</p>
       : status?.state === 'locked' ? <><PinUnlock/><Button className="justify-self-start" size="sm" variant="danger" disabled={busy} onClick={() => void run(vault => vault.clear())}>Forgot the PIN? Remove everything saved</Button></>
       : status && <>
         <ul className="rows">{saved.map(([portal, login]) => <li key={portal} className="flex items-center justify-between gap-4 py-1.5">
@@ -37,7 +37,7 @@ function SavedSignIns() {
           <Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove the ${portal.toUpperCase()} sign-in`} onClick={() => void run(vault => vault.remove(portal))}>Remove</Button>
         </li>)}</ul>
         <div className="setting" style={{borderTop: '1px solid var(--line)'}}>
-          <div><h3>PIN lock</h3><p>{status.pin ? 'CATlas asks for your PIN once each time you open it.' : 'Without a PIN, anyone using this browser profile can sign in as you.'}</p></div>
+          <div><h3>PIN lock</h3><p>{status.pin ? 'Asked each time you open CATlas.' : 'Stops others on this device signing in as you.'}</p></div>
           {status.pin ? <div className="actions"><Button size="sm" variant="outline" disabled={busy} onClick={() => void run(vault => vault.lock())}>Lock now</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(vault => vault.removePin())}>Remove PIN</Button></div>
             : !choosing && <Button size="sm" variant="outline" onClick={() => setChoosing(true)}>Set a PIN</Button>}
         </div>
@@ -50,7 +50,7 @@ function SavedSignIns() {
         </form>}
       </>}
     {error && <p role="alert" className="field-error">{error}</p>}
-    <p className="faint prose">Sign-ins are encrypted in this browser and never stored on CATlas servers. The CATlas Connect extension keeps its own copy, which you manage in its window. A PIN cannot protect a device that has malware on it.</p>
+    <p className="faint prose">Encrypted on this device, never on our servers.</p>
   </section>;
 }
 
@@ -67,7 +67,7 @@ export function SettingsScreen() {
     <h1>Settings</h1>
     <SavedSignIns/>
     <section aria-labelledby="settings-alerts"><h2 id="settings-alerts">Alerts</h2>
-      <div className="setting"><div><h3 id="planner-alerts">Calendar alerts in Notifications</h3><p>Items due within 24 hours, all-day events on their date, and changed class reminders.</p></div>
+      <div className="setting"><div><h3 id="planner-alerts">Calendar alerts in Notifications</h3><p>For anything due within 24 hours.</p></div>
         <input type="checkbox" role="switch" className="switch" aria-labelledby="planner-alerts" checked={plannerAlertsEnabled} disabled={savingAlerts} onChange={async event => {
           const enabled = event.target.checked;
           setSavingAlerts(true);
@@ -76,7 +76,6 @@ export function SettingsScreen() {
     </section>
     <ExamPushSettings/>
     <section className="section" aria-labelledby="settings-signout"><h2 id="settings-signout">This browser</h2>
-      <p className="muted prose">Signing out clears your schedule from this browser. Saved events, study lists and class groups stay in your account.</p>
       <div className="actions">
         <Button variant="outline" isLoading={signingOut} onClick={() => void signOut(false)}>Sign out of this browser</Button>
         {status && status.state !== 'empty' && <Button variant="danger" disabled={signingOut} onClick={() => void signOut(true)}>Sign out and remove saved sign-ins</Button>}

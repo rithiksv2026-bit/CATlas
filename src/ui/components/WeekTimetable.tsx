@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {DAYS, type Day} from '../../domain/vitSlots.js';
 import {clock, type Course} from '../courses.js';
 import {Go} from './Go.js';
+import {PhoneTimetable, usePhone} from './Phone.js';
 
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const DAY_NAMES: Record<Day, string> = {Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday'};
@@ -25,10 +26,11 @@ export function ClassRows({courses, day}: {courses: Course[]; day: Day}) {
 
 /** Class times worked out from the slot codes on the VTOP timetable. */
 export function WeekTimetable({courses, now = Date.now()}: {courses: Course[]; now?: number}) {
-  const today = todayName(now);
+  const today = todayName(now), phone = usePhone();
   const [day, setDay] = useState<Day>(DAYS.includes(today) ? today : 'Mon');
   const all = courses.flatMap(course => course.meetings.map(meeting => ({course, meeting})));
   if (!all.length) return null;
+  if (phone) return <PhoneTimetable courses={courses} today={today}/>;
   const from = Math.floor(Math.min(...all.map(({meeting}) => minutes(meeting.startsAt))) / 60), to = Math.ceil(Math.max(...all.map(({meeting}) => minutes(meeting.endsAt))) / 60);
   const place = (time: string) => (minutes(time) - from * 60) / 60 * 46;
   return <>

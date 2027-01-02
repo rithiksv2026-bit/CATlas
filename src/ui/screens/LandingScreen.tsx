@@ -39,7 +39,7 @@ export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}:
       <div className="hero-copy">
         <h1>Eyes on your semester</h1>
         <div className="hero-row">
-          <p>CATlas watches VTOP, LMS and VITOL. It tells you when an exam, a deadline or a new upload from your teachers appears.</p>
+          <p>Exams, deadlines and new uploads from VTOP, LMS and VITOL.</p>
           <div className="actions">
             <Button size="lg" onClick={onOpenLogin}>Sign in with VTOP</Button>
             <Button size="lg" variant="outline" isLoading={starting} onClick={() => void start()}>{connectInstalled() ? 'Connect with the extension' : 'Start without VTOP'}</Button>
@@ -52,12 +52,12 @@ export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}:
     <div className="landing-body">
       <section className="beat" aria-labelledby="uploads-title">
         <div><h2 id="uploads-title">Your teacher uploads it. You hear about it.</h2>
-          <p>Notes, slides, assignments and quizzes show up here after the next sync, already sorted by course. Turn on reminders and your phone tells you too.</p></div>
+          <p>New notes, slides and assignments, sorted by course.</p></div>
         <ul className="sheets" aria-label="Example uploads">{UPLOADS.map(([type, title, course]) => <li key={title}><div className="sheet">
           <span className="sheet-type">{type}</span><strong>{title}</strong><span className="sheet-foot">{course}</span></div></li>)}</ul>
       </section>
       <section className="beat-wide" aria-labelledby="fortnight-title">
-        <div className="beat"><h2 id="fortnight-title">Two weeks at a glance</h2><p>Solid blocks are exams, with their room and seat. Light ones are assignments and quizzes. These are examples.</p></div>
+        <div className="beat"><h2 id="fortnight-title">Two weeks at a glance</h2><p>Exams, assignments and quizzes together. These are examples.</p></div>
         <div inert><Runway stops={upcomingStops(example(now), now)} now={now}/></div>
       </section>
       <section className="beat-list" aria-label="How CATlas works">

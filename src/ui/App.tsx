@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Bell,CalendarDays,CircleHelp,ClipboardList,Download,House,Library,ListChecks,LogOut,Menu,Plug,Settings,Users,X} from 'lucide-react';
+import {Bell,CalendarDays,ChevronLeft,CircleHelp,ClipboardList,Download,House,Library,ListChecks,LogOut,Menu,Plug,Settings,Users,X} from 'lucide-react';
 import {useApp} from './context/AppContext.js';
+import {usePhone} from './components/Phone.js';
 import {LandingScreen} from './screens/LandingScreen.js';
 import {DashboardScreen} from './screens/DashboardScreen.js';
 import {ExamsScreen} from './screens/ExamsScreen.js';
@@ -24,7 +25,6 @@ import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
 import {SyncButton} from './components/SyncButton.js';
 import {ArrivalAnnouncement} from './components/Arrivals.js';
 import {UpdateNotice} from './components/UpdateNotice.js';
-import {officialVtopUrl} from './vtop.js';
 import {formatRelativeAge} from './format.js';
 import {LinkPhoneModal} from './components/LinkPhoneModal.js';
 import type {ScreenId} from './types.js';
@@ -44,6 +44,8 @@ const tools:NavItem[]=[
   {id:'settings',label:'Settings',icon:Settings},
 ];
 const phoneTabs:ScreenId[]=['dashboard','exams','deadlines','courses'];
+/** Where the back button of an inner page leads on a phone. */
+const parents:Partial<Record<ScreenId,ScreenId>>={'course-detail':'courses','exam-detail':'exams','room-detail':'rooms','new-deadline':'rooms',invite:'rooms'};
 const offlinePages:ScreenId[]=['dashboard','courses','course-detail','exams','exam-detail','calendar','deadlines','assignments','quizzes'];
 
 export function App() {
@@ -53,19 +55,18 @@ export function App() {
     if (window.location.hash.startsWith('#link=')) window.history.replaceState(null,'',window.location.pathname+window.location.search);
   },[]);
   const [mobileMore,setMobileMore]=useState(false);
+  const phone=usePhone();
   const mobileNavRef=useRef<HTMLElement>(null);
   const [loginTarget,setLoginTarget]=useState<'vtop'|'all'|null>(null);
-  const [blockedLoginTarget,setBlockedLoginTarget]=useState<'vtop'|'all'|null>(null);
   const showLogin=loginTarget!==null;
   const openSyncLogin=useCallback((syncAll=false)=>{
-    setBlockedLoginTarget(null);
     setLoginTarget(syncAll?'all':'vtop');
   },[]);
   const openLogin=useCallback(()=>openSyncLogin(true),[openSyncLogin]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const toast=useRef<HTMLDivElement>(null);
   const toastTimer=useRef<number|undefined>(undefined);
-  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,notifications,review=[],feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
+  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,syncWithoutVtop,notifications,review=[],feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
   const lastCaptchaPrompt=useRef(captchaPromptCount);
   useEffect(()=>{
     if (captchaPromptCount>lastCaptchaPrompt.current) {
@@ -191,15 +192,15 @@ export function App() {
   // Hold on a plain shell until the first workspace answer, so that the start page does not flash.
   if (!startupComplete && isLoading && page!=='not-found' && !isHelp) return <main className="main"><Loading/></main>;
   const landing=isLanding && !isLoading && !isOffline;
-  const more=[...main,...tools].filter(item=>!phoneTabs.includes(item.id));
-  return <div className="app" data-shell={showWorkspace || undefined} data-landing={landing || undefined} data-tutorial={activeTutorial?.id}>
+  const more=[...main,...tools].filter(item=>!phoneTabs.includes(item.id) && !(phone && item.id==='updates'));
+  const home=page==='dashboard' && !isHelp, parent=isHelp ? 'dashboard' : parents[page as ScreenId];
+  return <div className="app" data-shell={showWorkspace || undefined} data-landing={landing || undefined} data-home={(showWorkspace && home) || undefined} data-tutorial={activeTutorial?.id}>
     <a href="#main-content" className="skip-link">Skip to content</a>
     <InstallAppInstructions open={appInstall.showInstructions} onClose={appInstall.closeInstructions}/>
     <VtopConnectModal isOpen={showLogin} syncAll={loginTarget==='all'} onClose={()=>setLoginTarget(null)}
-      onChallenge={()=>{
-        setBlockedLoginTarget(loginTarget);
-        setLoginTarget(null);
-      }}/>
+      onSkipVtop={isAuthenticated && (['lms','vitol'] as const).some(id=>sourceReports[id]?.isConfigured && sourceReports[id]?.connectionMethod!=='companion')
+        ? ()=>{setLoginTarget(null);void syncWithoutVtop();} : undefined}
+      onOtherWays={()=>{setLoginTarget(null);if(isAuthenticated)navigateTo('sources');else void startWorkspace();}}/>
     {linkCode!==null && <LinkPhoneModal open initialCode={linkCode} replacing={isAuthenticated} onClose={()=>setLinkCode(null)} onLinked={async()=>{await refreshData();navigateTo('dashboard');}}/>}
     {feedbackMessage && <div ref={toast} className="toast" data-tone={feedbackMessage.type}
       onMouseLeave={scheduleToastDismiss}
@@ -210,18 +211,21 @@ export function App() {
       <button type="button" className="icon-btn" onClick={clearFeedback} aria-label="Dismiss feedback"><X size={17} aria-hidden="true"/></button>
     </div>}
     <header className="chrome ink">
-      <Go to={isAuthenticated?'dashboard':'landing'} className="brand no-underline" aria-label="CATlas">
+      {phone && showWorkspace && !home ? <>
+        {parent && <Go to={parent} className="p-round" data-back="" aria-label="Back"><ChevronLeft size={22} aria-hidden="true"/></Go>}
+        <span className="p-title" aria-hidden="true">{isHelp ? 'Help' : [...main,...tools].find(item=>item.id===(parent ?? active))?.label}</span>
+      </> : <Go to={isAuthenticated?'dashboard':'landing'} className="brand no-underline" aria-label="CATlas">
         <img src="/icons/catlas-atlas-192.png" width="42" height="42" alt=""/><span>CATlas</span>
-      </Go>
+      </Go>}
       {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
+      {phone && showWorkspace && <Go to="updates" className="p-round" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}><Bell size={20} aria-hidden="true"/>{unread>0 && <span className="count" aria-hidden="true">{unread>9 ? '9+' : unread}</span>}</Go>}
       {showWorkspace && <nav className="nav" aria-label="Main navigation">{main.map(navLink)}</nav>}
       {showWorkspace && <nav className="nav" aria-label="Workspace">{tools.map(navLink)}</nav>}
       <div className="chrome-foot">
         {showWorkspace && <p>{currentUser?.portalId || (currentUser?.workspace ? 'My workspace' : currentUser?.studentId)}</p>}
-        <button type="button" className="icon-btn" aria-label="Help" title="Help" aria-current={isHelp?'page':undefined} onClick={openHelp}><CircleHelp size={18} aria-hidden="true"/></button>
+        <button type="button" className="icon-btn only-wide" aria-label="Help" title="Help" aria-current={isHelp?'page':undefined} onClick={openHelp}><CircleHelp size={18} aria-hidden="true"/></button>
         {isAuthenticated && !isOffline && <button type="button" className="icon-btn only-wide" onClick={()=>{
           if (activeTutorial) closeTutorial();
-          setBlockedLoginTarget(null);
           void logout();
         }} aria-label="Log out of application" title="Sign out"><LogOut size={18} aria-hidden="true"/></button>}
       </div>
@@ -229,17 +233,8 @@ export function App() {
     <main className="main" id="main-content" tabIndex={-1}>
       <div className="banners">
         <UpdateNotice busy={showLogin || !!syncJob || syncInProgress}/>
-        {blockedLoginTarget && !isOffline && <aside className="notice" data-tone="warn" aria-label="VTOP sign-in">
-          <p role="status"><strong>VTOP is asking for reCAPTCHA right now.</strong> That check only works on VTOP's own page. On a laptop, CATlas Connect fills in your saved sign-in there and reads VTOP once you pass the check. LMS and VITOL can be connected without VTOP.</p>
-          <div className="actions">
-            <Button size="sm" onClick={()=>{setBlockedLoginTarget(null);if(isAuthenticated)navigateTo('sources');else void startWorkspace();}}>See other ways to connect</Button>
-            <Button size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Try VTOP again</Button>
-            <a className="btn" data-variant="outline" data-size="sm" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
-            <Button size="sm" variant="ghost" onClick={()=>setBlockedLoginTarget(null)}>Dismiss</Button>
-          </div>
-        </aside>}
-        {isAuthenticated && !isOffline && vtopNeedsSignIn && !blockedLoginTarget && <aside className="notice" data-tone="warn" role="status">
-          <p><strong>{vtop?.status==='auth_required' ? 'VTOP signed you out.' : 'VTOP is not connected.'}</strong> Everything saved is still here. Sign in to get new updates.</p>
+        {isAuthenticated && !isOffline && vtopNeedsSignIn && <aside className="notice" data-tone="warn" role="status">
+          <p><strong>{vtop?.status==='auth_required' ? 'VTOP signed you out.' : 'VTOP is not connected.'}</strong></p>
           <Button size="sm" disabled={syncInProgress || !!syncJob} onClick={openLogin}>Sign in to VTOP</Button>
         </aside>}
         {isAuthenticated && isOffline && <div className="notice">
@@ -258,11 +253,12 @@ export function App() {
     {showWorkspace && <nav ref={mobileNavRef} className="tabbar" aria-label="Mobile navigation">
       {mobileMore && <div className="more-sheet" role="group" aria-label="More pages">
         {more.map(navLink)}
+        <button type="button" className="nav-item" onClick={()=>{setMobileMore(false);openHelp();}}><CircleHelp size={18} aria-hidden="true"/><span>Help</span></button>
         {!isOffline && <button type="button" className="nav-item" onClick={()=>{setMobileMore(false);void logout();}}><LogOut size={18} aria-hidden="true"/><span>Sign out</span></button>}
       </div>}
       {phoneTabs.map(id=>navLink(main.find(item=>item.id===id)!))}
       <button type="button" className="nav-item" aria-expanded={mobileMore} aria-current={more.some(item=>item.id===active)?'page':undefined} onClick={()=>setMobileMore(!mobileMore)}>
-        <Menu size={18} aria-hidden="true"/><span>More</span>{!mobileMore && count('updates')}
+        <Menu size={18} aria-hidden="true"/><span>More</span>{!mobileMore && !phone && count('updates')}
       </button>
     </nav>}
   </div>;

@@ -3,6 +3,7 @@ import eye from '../assets/cat-eye.webp';
 import {ArrivalShelf} from '../components/Arrivals.js';
 import {Button} from '../components/Button.js';
 import {Go} from '../components/Go.js';
+import {PhoneHero, PhoneWeek, usePhone} from '../components/Phone.js';
 import {Runway} from '../components/Runway.js';
 import {StopList} from '../components/StopList.js';
 import {StudyProgress} from '../components/StudyList.js';
@@ -37,6 +38,20 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
   const next = stops[0], nextExam = stops.find(stop => stop.line === 'vtop')?.event;
   const connected = LINES.some(id => sourceReports[id]?.isConfigured || sourceReports[id]?.lastSuccessfulSyncAt);
   const today = todayName(), classDay = DAYS.includes(today) && classesOn(courses, today).length > 0;
+  const phone = usePhone();
+  if (phone) return <div className="page p-home">
+    <PhoneHero eye={eye} next={next} empty={connected ? 'Nothing is due' : 'Connect your portals to see what is next'}/>
+    <div className="p-body">
+      {(stops.length > 0 || courses.length > 0) && <PhoneWeek courses={courses} stops={stops}/>}
+      {review.length > 0 && <div className="notice"><p>{review.length === 1 ? 'Is 1 course' : `Are ${review.length} courses`} yours?</p><Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go></div>}
+      <ArrivalShelf/>
+      {stops.length > 0 ? <section className="section" aria-labelledby="next-heading"><h2 id="next-heading">Coming up</h2><StopList stops={stops} arrived={arrived} first={5}/></section>
+        : !connected && !isOffline && <div className="grid gap-3">
+          {onOpenVtop && currentUser?.workspace && <Button size="lg" onClick={onOpenVtop}>Sign in with VTOP</Button>}
+          <Button size="lg" variant="outline" onClick={() => navigateTo('sources')}>Other ways to connect</Button>
+        </div>}
+    </div>
+  </div>;
   return <div className="page">
     <header className="watch ink">
       <img src={eye} alt="" width="2048" height="1152"/>
@@ -46,26 +61,26 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
         : next.event.courseTitle}</p>}
     </header>
     {!isOffline && examDataIsStale(stops, sourceReports.vtop?.lastSuccessfulSyncAt) && <div className="notice" data-tone="warn" role="status">
-      <p>Exam details were last checked {formatRelativeAge(Date.parse(sourceReports.vtop!.lastSuccessfulSyncAt!))}. Rooms and seats may have changed.</p>
+      <p>Exams last checked {formatRelativeAge(Date.parse(sourceReports.vtop!.lastSuccessfulSyncAt!))}.</p>
       {onOpenVtop && <Button size="sm" variant="outline" onClick={onOpenVtop}>Check VTOP</Button>}
     </div>}
     {review.length > 0 && <div className="notice">
-      <p>{review.length === 1 ? '1 portal course is' : `${review.length} portal courses are`} not confirmed by your VTOP timetable. Say once whether {review.length === 1 ? 'it is' : 'they are'} yours.</p>
-      <Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check now</Go>
+      <p>{review.length === 1 ? 'Is 1 course' : `Are ${review.length} courses`} yours?</p>
+      <Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go>
     </div>}
     <ArrivalShelf/>
     {stops.length > 0 && <Runway stops={stops} arrived={arrived}/>}
     <div className="split">
       <section className="section" aria-labelledby="next-heading">
         <h2 id="next-heading">Next up</h2>
-        {stops.length ? <StopList stops={stops} arrived={arrived}/> : <div className="empty">
-          <p>{connected ? 'Your synced portals have no upcoming exams, assignments or quizzes. New ones appear here after a sync.'
-            : 'CATlas reads your timetable and exams from VTOP, then shows only the LMS and VITOL work that belongs to your own teachers.'}</p>
+        {stops.length ? <StopList stops={stops} arrived={arrived} first={5}/> : <div className="empty">
+          <p>{connected ? 'Nothing coming up.'
+            : 'Sign in once and your exams and deadlines appear here.'}</p>
           {!isOffline && <div className="actions">
             {connected ? <Button variant="outline" onClick={() => navigateTo('sources')}>Check connections</Button> : <>
               {/* Everyone else already has this button in the notice above the page. */}
               {onOpenVtop && currentUser?.workspace && sourceReports.vtop?.status !== 'auth_required' && <Button onClick={onOpenVtop}>Sign in with VTOP</Button>}
-              <Button variant="outline" onClick={() => navigateTo('sources')}>See other ways to connect</Button>
+              <Button variant="outline" onClick={() => navigateTo('sources')}>Other ways to connect</Button>
             </>}
           </div>}
         </div>}
@@ -80,7 +95,7 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
           <p>{examName(nextExam)}{nextExam.courseTitle ? `, ${nextExam.courseTitle}` : ''}</p>
           <StudyProgress exam={nextExam} bar/>
         </section>}
-        <section className="section" aria-labelledby="portals-heading">
+        <section className="section only-wide" aria-labelledby="portals-heading">
           <div className="section-head"><h2 id="portals-heading">Portals</h2><Go className="link small" to="sources">Manage</Go></div>
           <ul className="rows">{LINES.map(id => <li key={id} className="flex items-baseline justify-between gap-4 py-1"><SourceMark source={id}/><span className="small muted">{sourceState(sourceReports[id])}</span></li>)}</ul>
         </section>
