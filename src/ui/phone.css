@@ -101,11 +101,6 @@
   .app[data-shell] .notice { border-radius: 22px; }
   .app[data-shell] .empty { padding: 28px 20px; border: 0; border-radius: 24px; background: var(--surface); text-align: center; justify-items: center; }
   .app[data-shell] details > summary { min-height: 48px; display: flex; align-items: center; gap: 8px; }
-  .options > summary { min-height: 0 !important; display: inline-block !important; }
-  .app[data-shell] .faq, .app[data-shell] .setting { padding: 4px 18px; border-radius: 24px; background: var(--surface); }
-  .app[data-shell] .faq details:first-child { border-top: 0; }
-  .app[data-shell] .faq details:last-child { border-bottom: 0; }
-  .app[data-shell] .setting { min-height: 64px; padding-block: 14px; border: 0 !important; margin-top: 8px; }
   .switch { width: 50px; height: 30px; }
   .switch::after { width: 24px; height: 24px; background: #fff; }
   .switch:checked::after { transform: translateX(20px); }

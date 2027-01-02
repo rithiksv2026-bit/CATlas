@@ -129,13 +129,15 @@
 @media (min-width: 861px) {
   .cal-page .cal-cell { min-height: 104px; padding: 8px; gap: 4px; }
   .cal-page .cal-mark { padding: 3px 7px; border-radius: 6px; }
+  .cal-page [data-view=Week] .cal-cell { min-height: 420px; }
+  .cal-page [data-view=Week] .cal-mark { padding: 8px 9px; border-radius: 9px; white-space: normal; overflow-wrap: anywhere; }
   .cal-page .cal-grid { border: 0; border-radius: 20px; }
 }
 
 .review-item:last-child { padding-bottom: 0; }
 /* Closed lists: the arrow turns when they open */
-.section > details > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; list-style: none; }
-.section > details > summary::-webkit-details-marker { display: none; }
-.section > details > summary::before { content: ''; width: 7px; height: 7px; margin: 0 5px 0 2px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s var(--ease); }
-.section > details[open] > summary::before { transform: rotate(45deg); }
-.section > details[open] > summary { margin-bottom: 10px; }
+:is(.section, form, .u-card-stack, .u-options-meta, .only-narrow) > details > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; list-style: none; }
+:is(.section, form, .u-card-stack, .u-options-meta, .only-narrow) > details > summary::-webkit-details-marker { display: none; }
+:is(.section, form, .u-card-stack, .u-options-meta, .only-narrow) > details > summary::before { content: ''; width: 7px; height: 7px; margin: 0 5px 0 2px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s var(--ease); }
+:is(.section, form, .u-card-stack, .u-options-meta, .only-narrow) > details[open] > summary::before { transform: rotate(45deg); }
+:is(.section, form, .u-card-stack, .u-options-meta, .only-narrow) > details[open] > summary { margin-bottom: 10px; }

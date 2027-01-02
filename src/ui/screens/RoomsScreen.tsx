@@ -1,4 +1,5 @@
 import React, {useId, useState} from 'react';
+import classroomBuddy from '../assets/classroom-buddy.jpg';
 import {ChevronRight, Link2, Plus} from 'lucide-react';
 import {initials} from '../courses.js';
 import {useApp} from '../context/AppContext.js';
@@ -65,12 +66,17 @@ export function RoomsScreen() {
       )}
       {!classroomsLoading && !rooms.length && (
         <div className="card u-rooms-empty">
+          <div className="classroom-tips-portrait">
+            <img src={classroomBuddy} alt="Happy golden retriever smiling at you" width={590} height={428} decoding="async"/>
+          </div>
+          <div className="classroom-tips-copy">
           <p>Create a group or join with an invite.</p>
           <ol className="u-step-tiles" aria-label="Classroom tips">
             <li><span className="u-step-num" aria-hidden="true">1</span><span>Create a group or join one.</span></li>
             <li><span className="u-step-num" aria-hidden="true">2</span><span>Share the invite with your class.</span></li>
             <li><span className="u-step-num" aria-hidden="true">3</span><span>Add deadlines everyone can see.</span></li>
           </ol>
+          </div>
         </div>
       )}
       {rooms.length > 0 && <ul className="p-list">

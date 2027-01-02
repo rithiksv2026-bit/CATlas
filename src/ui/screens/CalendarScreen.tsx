@@ -456,7 +456,7 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
         );
       })() : (
         <div className="cal-layout">
-          <section ref={dateGrid} className="cal-grid" aria-label={view === 'Week' ? 'Week dates' : 'Month dates'}>
+          <section ref={dateGrid} className="cal-grid" data-view={view} aria-label={view === 'Week' ? 'Week dates' : 'Month dates'}>
             <div className="cal-head" aria-hidden="true">
               {weekdays.map(weekday => <span key={weekday}>{weekday}</span>)}
             </div>
@@ -494,13 +494,13 @@ export function CalendarScreen({onReconnectVtop}: {onReconnectVtop: () => void})
                     )}
                     {visibleMarks.length > 0 && (
                       <span className="cal-marks" aria-hidden="true">
-                        {visibleMarks.slice(0, 3).map(event => (
+                        {visibleMarks.slice(0, view === 'Week' ? 8 : 3).map(event => (
                           <span className="cal-mark" key={event.id} title={event.title}
                             data-line={event.origin} data-past={event.past || undefined}>
                             {event.short ?? event.title}
                           </span>
                         ))}
-                        {visibleMarks.length > 3 && <span className="cal-more">{'+' + (visibleMarks.length - 3)}</span>}
+                        {visibleMarks.length > (view === 'Week' ? 8 : 3) && <span className="cal-more">{'+' + (visibleMarks.length - (view === 'Week' ? 8 : 3))}</span>}
                       </span>
                     )}
                   </button>
