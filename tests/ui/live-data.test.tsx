@@ -403,11 +403,12 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     expect(pastSection.querySelector('[data-event-id="recent-boundary"]')).not.toBeNull();
     expect(pastSection.querySelector('[data-event-id="stale-past"]')).toBeNull();
   });
-  it('explains the VTOP challenge in the sign-in window and preserves Sync All on retry',async()=>{
+  it('keeps loading without a click until VTOP shows its CAPTCHA, and preserves Sync All',async()=>{
     state.mockApp=null;
     window.history.replaceState(null,'','/');
     try {
       const fetchCaptcha=vi.fn()
+        .mockResolvedValueOnce(Response.json({success:false,error:'VTOP_INTERACTIVE_CHALLENGE'},{status:502}))
         .mockResolvedValueOnce(Response.json({success:false,error:'VTOP_INTERACTIVE_CHALLENGE'},{status:502}))
         .mockResolvedValueOnce(Response.json({success:true,sessionId:'synthetic',captchaImage:'data:image/png;base64,c3ludGhldGlj'}));
       let loginBody: { syncAll?: boolean } | undefined;
@@ -422,17 +423,14 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       render(<AppProvider><App/></AppProvider>);
       fireEvent.click(await screen.findByRole('button',{name:'Sign in with VTOP'}));
       const dialog=await screen.findByRole('dialog',{name:'Sign in with VTOP'});
-      const official=await within(dialog).findByRole('link',{name:"VTOP's own page"});
-      expect(official.getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
-      expect(within(dialog).getByRole('status').textContent).toContain('VTOP is asking for reCAPTCHA');
-      expect(screen.getByRole('button',{name:'Other ways to connect'})).toBeDefined();
-      expect(screen.queryByRole('button',{name:'Sync LMS and VITOL only'})).toBeNull();
-      expect(screen.queryByRole('textbox')).toBeNull();
-      expect(fetchCaptcha).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole('button',{name:'Try again'}));
-      await screen.findByRole('img',{name:'VTOP CAPTCHA'});
+      expect((await within(dialog).findByText('Loading CAPTCHA…')).getAttribute('role')).toBe('status');
+      await waitFor(()=>expect(fetchCaptcha).toHaveBeenCalledTimes(2),{timeout:3000});
+      expect(within(dialog).getByText('Loading CAPTCHA…')).toBeDefined();
+      expect(screen.queryByRole('button',{name:'Try again'})).toBeNull();
+      await screen.findByRole('img',{name:'VTOP CAPTCHA'},{timeout:3000});
+      expect(fetchCaptcha).toHaveBeenCalledTimes(3);
       expect(screen.getByRole('dialog',{name:'Sign in with VTOP'})).toBeDefined();
-      expect(screen.queryByText(/VTOP is asking for reCAPTCHA/)).toBeNull();
+      expect(screen.queryByText(/reCAPTCHA/)).toBeNull();
       fireEvent.change(screen.getByLabelText('VTOP username'),{target:{value:'SYNTHETIC'}});
       fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fictional-password'}});
       fireEvent.change(screen.getByLabelText('CAPTCHA characters'),{target:{value:'FIXTURE'}});
@@ -446,9 +444,11 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
     state.mockApp=null;
     window.history.replaceState(null,'','/dashboard');
     const syncs:unknown[]=[];
+    let challenges=0;
+    vi.useFakeTimers({shouldAdvanceTime:true});
     try {
       vi.stubGlobal('fetch',vi.fn(async(path:string,options?:RequestInit)=>{
-        if (path==='/api/v1/login/challenge') return Response.json({success:false,error:'VTOP_INTERACTIVE_CHALLENGE'},{status:502});
+        if (path==='/api/v1/login/challenge' && ++challenges) return Response.json({success:false,error:'VTOP_INTERACTIVE_CHALLENGE'},{status:502});
         if (path==='/api/v1/sync') {
           syncs.push(JSON.parse(String(options?.body)));
           return Response.json({success:false,error:'NO_DIRECT_CONNECTION',message:'Sign in to VTOP to sync on this device.'},{status:409});
@@ -462,10 +462,13 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
       fireEvent.click(await screen.findByRole('button',{name:'Sync',exact:true}));
       const dialog=await screen.findByRole('dialog',{name:/VTOP/});
       expect(syncs).toHaveLength(1);
+      await act(()=>vi.advanceTimersByTimeAsync(30_000));
+      expect(within(dialog).getByText('VTOP is not showing its CAPTCHA right now. Try again in a few minutes.')).toBeDefined();
+      expect(challenges).toBe(15);
       fireEvent.click(await within(dialog).findByRole('button',{name:'Sync LMS and VITOL only'}));
       await waitFor(()=>expect(syncs).toHaveLength(2));
       expect(syncs[1]).toMatchObject({source:'all'});
-    } finally {window.history.replaceState(null,'','/');}
+    } finally {vi.useRealTimers();window.history.replaceState(null,'','/');}
   });
   it('shows a single sign-in progress state and preserves fields while refreshing CAPTCHA on failure',async()=>{
     let rejectLogin!: (result:{success:false;message:string}) => void;
@@ -601,8 +604,8 @@ describe('React authentication state',()=>{
       expect(screen.getByRole('heading',{name:'Page not found'})).toBeDefined();
       expect(screen.getByRole('link',{name:'Go to home'}).getAttribute('href')).toBe('/');
       fireEvent.click(screen.getByRole('button',{name:'Help',exact:true}));
-      fireEvent.click(screen.getByText('VTOP asks for reCAPTCHA'));
-      expect(screen.getByRole('link',{name:'its own page'}).getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
+      fireEvent.click(screen.getByText('The VTOP CAPTCHA takes a while'));
+      expect(screen.getByRole('link',{name:"VTOP's own page"}).getAttribute('href')).toBe('https://vtopcc.vit.ac.in/vtop/open/page');
     } finally {
       window.history.replaceState(null,'','/');
     }

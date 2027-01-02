@@ -168,6 +168,13 @@ describe('Attended VTOP protocol, synthetic upstream only',()=>{
     expect(requests.filter(item=>item.options.method==='POST')).toHaveLength(1);
   });
 
+  it('reports a wrong password even when VTOP answers with a reCAPTCHA form',async()=>{
+    sessionMap.set('attempt',{cookies:['JSESSIONID=synthetic'],csrf:'csrf',createdAt:Date.now()});
+    upstream([{status:302,headers:{location:'/vtop/login'}},
+      {body:'<p>Invalid LoginId/Password</p><form><input name="username"><input name="password"><div class="g-recaptcha"></div></form>'}]);
+    expect(await authenticateVtop('attempt','SYNTHETIC','fixture','MANUAL')).toMatchObject({success:false,error:'INVALID_CREDENTIALS'});
+  });
+
   it('accepts a verified protected page with an unrelated password field',async()=>{
     sessionMap.set('attempt',{cookies:['JSESSIONID=prelogin'],csrf:'csrf',createdAt:Date.now()});
     const requests=upstream([

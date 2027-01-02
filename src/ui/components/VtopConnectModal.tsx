@@ -21,11 +21,15 @@ function browserPasswordManager() {
   }
 }
 
+// VTOP picks reCAPTCHA or its own picture CAPTCHA at random each time its sign-in page opens. Only the picture works here.
+const CAPTCHA_TRIES = 15;
+const CAPTCHA_PAUSE_MS = 700;
+
 interface VtopConnectModalProps {
   isOpen: boolean;
   syncAll?: boolean;
   onClose: () => void;
-  /** VTOP asked for reCAPTCHA, which works only on its own page. */
+  /** VTOP never showed its picture CAPTCHA. */
   onOtherWays: () => void;
   onSkipVtop?: () => void;
 }
@@ -89,7 +93,12 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
     setIsPreparingSignIn(true);
     setBlocked(false);
     if (clearError) setErrorMessage(null);
-    const res = await fetchVtopCaptcha();
+    let res = await fetchVtopCaptcha();
+    for (let tries = 1; res.interactiveChallenge && tries < CAPTCHA_TRIES && requestId === captchaRequest.current; tries++) {
+      await new Promise(resolve => setTimeout(resolve, CAPTCHA_PAUSE_MS));
+      if (requestId !== captchaRequest.current) return;
+      res = await fetchVtopCaptcha();
+    }
     if (requestId !== captchaRequest.current) return;
     setIsPreparingSignIn(false);
     if (res.interactiveChallenge) {
@@ -222,10 +231,6 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
 
     if (requestId !== captchaRequest.current) return;
     setIsSyncing(false);
-    if (res.error === 'VTOP_INTERACTIVE_CHALLENGE') {
-      setBlocked(true);
-      return;
-    }
     if (res.success) {
       if (saved.status && saved.status.state !== 'locked') {
         // Someone else's saved sign-in stays when this student does not want theirs kept.
@@ -244,7 +249,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       return;
     }
 
-    setErrorMessage(res.message || 'VTOP authentication failed.');
+    setErrorMessage(res.error === 'VTOP_INTERACTIVE_CHALLENGE' ? 'VTOP did not sign you in. Check your password and type the new CAPTCHA.' : res.message || 'VTOP authentication failed.');
     // Show the filled fields again: the saved password may be the reason.
     setFilled(null);
     if (res.error === 'VTOP_RATE_LIMITED') { setSessionId(null); setCaptchaImage(null); setCaptchaStr(''); return; }
@@ -265,7 +270,7 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
       </div>}
       {!isSyncing && saved.status?.state === 'locked' && <div className="mb-5"><PinUnlock onUnlocked={() => void fillFromDevice(signInForm.current)}/></div>}
       {blocked && !isSyncing && <div className="grid gap-5">
-        <p role="status">VTOP is asking for reCAPTCHA this time. That only works on <a className="link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">VTOP's own page</a>.</p>
+        <p role="status">VTOP is not showing its CAPTCHA right now. Try again in a few minutes.</p>
         <div className="grid gap-2">
           <Button onClick={() => void prepareSignIn()}>Try again</Button>
           {onSkipVtop && <Button variant="outline" onClick={onSkipVtop}>Sync LMS and VITOL only</Button>}
@@ -295,9 +300,9 @@ export const VtopConnectModal: React.FC<VtopConnectModalProps> = ({
         <div className="field">
           {captchaImage && <label className="label" htmlFor="vtop-captcha">CAPTCHA characters</label>}
           <div className="captcha flex flex-wrap items-center gap-3">
-            {isPreparingSignIn && !captchaImage && <><span className="sr-only" role="status">Loading CAPTCHA…</span><div className="skeleton h-12 w-44" aria-hidden="true"/></>}
+            {isPreparingSignIn && !captchaImage && <p className="flex items-center gap-3 h-12" role="status"><Loader2 size={20} className="spin" aria-hidden="true"/>Loading CAPTCHA…</p>}
             {captchaImage && <img src={captchaImage} alt="VTOP CAPTCHA" className="max-w-full rounded-md bg-white"/>}
-            <Button size="sm" variant="ghost" disabled={isPreparingSignIn || isSyncing} isLoading={isPreparingSignIn} onClick={() => void prepareSignIn()} type="button">Refresh CAPTCHA</Button>
+            {!isPreparingSignIn && <Button size="sm" variant="ghost" disabled={isSyncing} onClick={() => void prepareSignIn()} type="button">Refresh CAPTCHA</Button>}
           </div>
           {captchaImage && <input id="vtop-captcha" ref={captchaInputRef} className="input" value={captchaStr} onChange={event => setCaptchaStr(event.target.value)}
             autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={isSyncing} required/>}

@@ -5,7 +5,7 @@ import {officialVtopUrl} from '../vtop.js';
 
 const TOPICS: ReadonlyArray<[string, React.ReactNode]> = [
   ['How do I sync?', 'Press Sync. VTOP asks for its CAPTCHA when your session has ended; LMS and VITOL follow by themselves.'],
-  ['VTOP asks for reCAPTCHA', <>VTOP sometimes uses reCAPTCHA, which only works on <a className="link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">its own page</a>. Press Try again, use CATlas Connect on a laptop, or sync LMS and VITOL without it.</>],
+  ['The VTOP CAPTCHA takes a while', <>VTOP does not always offer a CAPTCHA that works in CATlas, so CATlas keeps loading until it does. If it does not come, sign in on <a className="link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">VTOP's own page</a> with CATlas Connect on a laptop, or sync LMS and VITOL without it.</>],
   ['How do I download the app?', 'Press Download app in the menu or in Settings. On iPhone, open CATlas in Safari, tap Share, then Add to Home Screen.'],
   ['Can I use it offline?', 'Yes. Your last schedule stays on this device until you sign out.'],
   ['Why is a course missing?', 'CATlas shows LMS and VITOL work only for teachers on your VTOP timetable. If it is unsure, it asks you once under Exams & deadlines (called Upcoming on phones).'],
