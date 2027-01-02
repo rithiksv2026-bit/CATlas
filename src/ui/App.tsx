@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Bell,CalendarDays,CircleHelp,ClipboardList,Download,House,Library,ListChecks,LogOut,Menu,Moon,Plug,Settings,Sun,Users,X} from 'lucide-react';
+import {Bell,CalendarDays,CircleHelp,ClipboardList,Download,House,Library,ListChecks,LogOut,Menu,Plug,Settings,Users,X} from 'lucide-react';
 import {useApp} from './context/AppContext.js';
 import {LandingScreen} from './screens/LandingScreen.js';
 import {DashboardScreen} from './screens/DashboardScreen.js';
@@ -65,7 +65,7 @@ export function App() {
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const toast=useRef<HTMLDivElement>(null);
   const toastTimer=useRef<number|undefined>(undefined);
-  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,review=[],feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
+  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,notifications,review=[],feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
   const lastCaptchaPrompt=useRef(captchaPromptCount);
   useEffect(()=>{
     if (captchaPromptCount>lastCaptchaPrompt.current) {
@@ -211,7 +211,7 @@ export function App() {
     </div>}
     <header className="chrome ink">
       <Go to={isAuthenticated?'dashboard':'landing'} className="brand no-underline" aria-label="CATlas">
-        <img src="/icons/catlas-atlas-192.png" width="28" height="28" alt=""/><span>CATlas</span>
+        <img src="/icons/catlas-atlas-192.png" width="42" height="42" alt=""/><span>CATlas</span>
       </Go>
       {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
       {showWorkspace && <nav className="nav" aria-label="Main navigation">{main.map(navLink)}</nav>}
@@ -219,9 +219,6 @@ export function App() {
       <div className="chrome-foot">
         {showWorkspace && <p>{currentUser?.portalId || (currentUser?.workspace ? 'My workspace' : currentUser?.studentId)}</p>}
         <button type="button" className="icon-btn" aria-label="Help" title="Help" aria-current={isHelp?'page':undefined} onClick={openHelp}><CircleHelp size={18} aria-hidden="true"/></button>
-        <button type="button" className="icon-btn" onClick={toggleTheme} aria-label="Toggle application theme" title={theme==='dark'?'Light theme':'Dark theme'}>
-          {theme==='dark'?<Sun size={18} aria-hidden="true"/>:<Moon size={18} aria-hidden="true"/>}
-        </button>
         {isAuthenticated && !isOffline && <button type="button" className="icon-btn only-wide" onClick={()=>{
           if (activeTutorial) closeTutorial();
           setBlockedLoginTarget(null);

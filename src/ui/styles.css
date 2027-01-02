@@ -1,29 +1,12 @@
 @import "tailwindcss";
 
 /*
- * CATlas interface. One family (Mona Sans, widened for headings) on black and cool paper. The colours come from the
+ * CATlas interface. One family (Mona Sans, widened for headings) on black. The colours come from the
  * cat's eye: a teal iris for selection and links, its amber rim for what is new. Portal colours only mark a source.
- * .ink switches any area to the dark set, so the black parts look the same in both themes.
+ * There is one dark theme.
  * Components live in the components layer, so a Tailwind utility can still adjust one instance.
  */
-:root, html.light {
-  color-scheme: light;
-  --bg: #f4f5f7; --surface: #ffffff; --surface-2: #e9ebef; --hover: #e7e9ed;
-  --line: #dcdfe5; --line-2: #c3c8d1;
-  --ink: #000000; --ink-2: #454a54; --ink-3: #626874;
-  --brand: #00695f; --brand-soft: #d3ece8;
-  --solid: #000000; --solid-hover: #2b2d33; --on-solid: #ffffff;
-  --vtop: #b5331f; --vtop-soft: #f9e0db;
-  --lms: #1f5bb8; --lms-soft: #dde8fa;
-  --vitol: #845200; --vitol-dot: #dc9a13; --vitol-soft: #f9ebce;
-  --room-text: #6344ab; --room-soft: #eae4f9;
-  --ok: #146844; --ok-soft: #d9efe4;
-  --warn: #7d4a00; --warn-soft: #f9ebce;
-  --bad: #b3261e; --bad-soft: #f9e0dd;
-  --shadow: 0 24px 60px -16px rgb(0 0 0 / .35);
-  --scrim: rgb(0 0 0 / .5);
-}
-html.dark, .ink {
+:root {
   color-scheme: dark;
   --bg: #000000; --surface: #121417; --surface-2: #0b0c0e; --hover: #1e2126;
   --line: #24272d; --line-2: #3d424b;
@@ -74,7 +57,7 @@ html.dark, .ink {
   .skip-link:focus { top: 12px; }
   .chrome { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: env(safe-area-inset-top) 12px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
   .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px; border: 0; background: none; font-size: 1.1875rem; font-weight: 650; font-stretch: 112%; letter-spacing: -.035em; }
-  .brand img { width: 28px; height: 28px; border-radius: 7px; }
+  .brand img { width: 42px; height: 42px; margin: 0 -7px 0 -9px; }
   .chrome > .nav, .chrome-foot p { display: none; }
   .chrome-foot { order: 1; margin-left: auto; display: flex; align-items: center; gap: 2px; }
   .app:not([data-shell]) .chrome-foot { order: 0; }
@@ -237,7 +220,7 @@ html.dark, .ink {
   .sheet-foot time { color: var(--ink-3); }
 
   /* The eye opens when something new has arrived */
-  .arrival { position: fixed; right: 24px; bottom: 24px; z-index: 55; width: min(400px, calc(100vw - 32px)); display: grid; gap: 18px; padding: 212px 24px 24px; border-radius: 22px; overflow: hidden; background: #000; color: #fff; box-shadow: 0 30px 80px -10px rgb(0 0 0 / .6); color-scheme: dark; animation: toast-in .5s var(--ease); }
+  .arrival { position: fixed; right: 24px; bottom: 24px; z-index: 55; width: min(400px, calc(100vw - 32px)); display: grid; gap: 18px; padding: 212px 24px 24px; border-radius: 22px; overflow: hidden; background: #000; color: #fff; box-shadow: 0 0 0 1px var(--line-2), 0 30px 80px -10px rgb(0 0 0 / .6); animation: toast-in .5s var(--ease); }
   .arrival img { position: absolute; inset: 0 0 auto; width: 100%; height: 232px; object-fit: cover; object-position: 38% 40%; transform: scale(1.12); animation: eye-open 1.2s cubic-bezier(.6, 0, .2, 1) .25s backwards; }
   .arrival > div { position: relative; }
   .arrival h2 { font-size: 1.625rem; line-height: 1.1; letter-spacing: -.035em; color: #fff; overflow-wrap: anywhere; }
