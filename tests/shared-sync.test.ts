@@ -18,7 +18,7 @@ import {NotificationGenerator} from '../src/engine/notificationGenerator.js';
 import vercelBackend from '../api/backend.js';
 import * as queue from '@vercel/queue';
 import * as webPush from 'web-push';
-import {academicReminderTimes,reminderCandidates,examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
+import {pushWhen,academicReminderTimes,reminderCandidates,examReminderAt,runExamPush,scheduleExamPush,validPushEndpoint} from '../src/engine/examPush.js';
 
 import {defaultPushPreferences,quietUntil,validPushPreferences} from '../src/domain/pushPreferences.js';
 
@@ -292,7 +292,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await storage.mutateRepository(owner,repo=>repo.saveEvent(exam));
     await Promise.all([runExamPush(storage,message,dueAt-30000),runExamPush(storage,message,dueAt)]);
     expect(deliver).toHaveBeenCalledOnce();
-    expect(JSON.parse(deliver.mock.calls[0]![1] as string)).toMatchObject({title:'Exam reminder',url:'/calendar'});
+    expect(JSON.parse(deliver.mock.calls[0]![1] as string)).toMatchObject({title:'Exam tomorrow at 2:00 pm',body:'Check your room and seat in CATlas.',url:'/calendar'});
     await storage.mutateRepository(owner,repo=>repo.saveEvent({...exam,status:'cancelled'}));
     await runExamPush(storage,message,dueAt);
     expect(deliver).toHaveBeenCalledOnce();
@@ -322,6 +322,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await runExamPush(secondInstance,message,reminder.dueAt);
     await runExamPush(secondInstance,message,reminder.dueAt);
     expect(deliver).toHaveBeenCalledOnce();
+    expect(JSON.parse(deliver.mock.calls[0]![1] as string)).toMatchObject({title:expect.stringMatching(/^Assignment due (today|tomorrow) at \d{1,2}:\d\d [ap]m$/)});
     const notice=persisted.getAllNotifications(owner)[0]!;
     await runExamPush(storage,{owner,notificationId:notice.id},now+1000);
     expect(deliver).toHaveBeenCalledTimes(2);
@@ -329,6 +330,15 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await runExamPush(storage,{...message,dueAt:reminder.dueAt},reminder.dueAt);
     await runExamPush(storage,{owner,notificationId:notice.id},now+2000);
     expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when something happens in India time',()=>{
+    const now=Date.parse('2027-01-02T22:00:00+05:30');
+    expect(pushWhen(Date.parse('2027-01-02T23:00:00+05:30'),now)).toBe('in 1 hour');
+    expect(pushWhen(Date.parse('2027-01-02T22:30:00+05:30'),now)).toBe('in 30 minutes');
+    expect(pushWhen(Date.parse('2027-01-02T23:59:00+05:30'),now)).toBe('today at 11:59 pm');
+    expect(pushWhen(Date.parse('2027-01-03T00:15:00+05:30'),now)).toBe('tomorrow at 12:15 am');
+    expect(pushWhen(Date.parse('2027-01-08T12:00:00+05:30'),now)).toBe('Fri, 8 Jan at 12:00 pm');
   });
 
   it('queues and delivers an alert for a newly found assessment',async()=>{
@@ -352,7 +362,8 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect(enqueue).toHaveBeenCalledWith('catalyst-exam-push',message,expect.any(Object));
     await runExamPush(storage,message,now+1000);
     expect(deliver).toHaveBeenCalledOnce();
-    expect(JSON.parse(deliver.mock.calls[0]![1] as string)).toMatchObject({title:'New assignment',url:'/assignments'});
+    expect(JSON.parse(deliver.mock.calls[0]![1] as string)).toMatchObject({title:'New assignment',body:expect.stringMatching(/^Due \w{3}, \d{1,2} \w{3} at \d{1,2}:\d\d [ap]m\.$/),url:'/assignments'});
+    expect(deliver.mock.calls[0]![1]).not.toMatch(/TEST1001|ALERT_OWNER/);
   });
 
   it('treats records sealed with a replaced encryption key as signed out instead of failing every request',async()=>{

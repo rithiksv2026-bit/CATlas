@@ -83,13 +83,18 @@ export function PhoneTickets({exams, oneCourse = false}: {exams: CanonicalEvent[
 
 const LINE_ICON: Record<Line, typeof BookOpen> = {vtop: ClipboardList, lms: ClipboardCheck, vitol: ListChecks};
 
+/** Lists of courses and classes show the code. The full name is long, so it is kept for the course page, the tooltip and screen readers. */
+export function CourseCode({course}: {course: Course}) {
+  return <span title={course.title}>{course.code}{course.title !== course.code && <span className="sr-only"> {course.title}</span>}</span>;
+}
+
 /** One day drawn as a line: classes, exams and deadlines in the order they happen. */
 export function PhoneDay({courses, day, stops = []}: {courses: Course[]; day: Day | string; stops?: Stop[]}) {
   const classes = courses.flatMap(course => course.meetings.filter(meeting => meeting.day === day).map(meeting => ({course, meeting})));
   const items = [
     ...classes.map(({course, meeting}) => ({key: course.code + meeting.code, sort: meeting.startsAt, node: <Go className="p-step" to="course-detail" params={{courseCode: course.code}}>
       <time>{clock(meeting.startsAt)}</time><span className="p-node"><BookOpen size={17} aria-hidden="true"/></span>
-      <span className="p-main"><strong>{course.title}</strong><span>{[meeting.lab ? 'Lab' : '', meeting.venue ?? '', `until ${clock(meeting.endsAt)}`].filter(Boolean).join(', ')}</span></span></Go>})),
+      <span className="p-main"><strong><CourseCode course={course}/></strong><span>{[meeting.lab ? 'Lab' : '', meeting.venue ?? '', `until ${clock(meeting.endsAt)}`].filter(Boolean).join(', ')}</span></span></Go>})),
     ...stops.map(stop => {
       const Icon = LINE_ICON[stop.line];
       return {key: stop.event.id, sort: stop.clock ? new Date(stop.at).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit'}) : '00:00', node: <StopLink className="p-step" stop={stop}>
@@ -128,7 +133,7 @@ export function PhoneTimetable({courses, today}: {courses: Course[]; today: stri
 export function PhoneCourses({courses}: {courses: Course[]}) {
   return <ul className="p-list">{courses.map((course, index) => <li key={course.code}><Go className="p-item" to="course-detail" params={{courseCode: course.code}}>
     <span className="p-mono" data-shade={index % 6} aria-hidden="true">{initials(course.title, course.code).slice(0, 3)}</span>
-    <span className="p-main"><strong>{course.title}</strong><span>{course.teachers.join(', ') || course.code}</span></span>
+    <span className="p-main"><strong><CourseCode course={course}/></strong><span>{course.teachers.join(', ')}</span></span>
     <ChevronRight className="p-go" size={18} aria-hidden="true"/>
   </Go></li>)}</ul>;
 }
@@ -145,7 +150,7 @@ export function CourseCards({courses}: {courses: Course[]}) {
   const ids = useId();
   return <ul className="course-cards">{courses.map((course, index) => <li key={course.code}><Go className="course-card" aria-labelledby={ids + course.code} aria-describedby={`${ids}${course.code}-more`} to="course-detail" params={{courseCode: course.code}}>
     <span className="p-mono" data-shade={index % 6} aria-hidden="true">{initials(course.title, course.code).slice(0, 3)}</span>
-    <span className="p-main"><strong id={ids + course.code}>{course.title}</strong><span>{course.teachers.join(', ') || course.code}</span></span>
+    <span className="p-main"><strong id={ids + course.code}><CourseCode course={course}/></strong><span>{course.teachers.join(', ')}</span></span>
     <span className="course-times">{times(course).map(time => <span key={time}>{time}</span>)}</span>
     <span className="course-next" id={`${ids}${course.code}-more`} data-line={course.next?.line}>{course.next ? <><b>{nameOf(course.next)}</b> {course.next.verb} {dayName(course.next.day)}</> : 'Nothing due'}</span>
   </Go></li>)}</ul>;

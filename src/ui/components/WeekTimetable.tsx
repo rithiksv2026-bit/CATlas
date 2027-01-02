@@ -2,7 +2,7 @@ import React from 'react';
 import {DAYS, type Day} from '../../domain/vitSlots.js';
 import {clock, type Course} from '../courses.js';
 import {Go} from './Go.js';
-import {PhoneTimetable, usePhone} from './Phone.js';
+import {CourseCode, PhoneTimetable, usePhone} from './Phone.js';
 
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 /** Tall enough for a 50 minute class to show two lines of its name. */
@@ -20,7 +20,7 @@ export function ClassRows({courses, day}: {courses: Course[]; day: Day}) {
   return <ul className="rows">{classes.map(({course, meeting}) => <li key={course.code + meeting.code} className="row">
     <span className="row-time">{clock(meeting.startsAt)}</span>
     <div>
-      <Go className="row-title" to="course-detail" params={{courseCode: course.code}}>{course.title}</Go>
+      <Go className="row-title" to="course-detail" params={{courseCode: course.code}}><CourseCode course={course}/></Go>
       <p className="row-sub">{[meeting.lab ? 'Lab' : '', meeting.venue ?? '', `until ${clock(meeting.endsAt)}`].filter(Boolean).join(', ')}</p>
     </div>
   </li>)}</ul>;
@@ -42,7 +42,7 @@ export function WeekTimetable({courses, now = Date.now()}: {courses: Course[]; n
         {classesOn(courses, name).map(({course, meeting}) => <Go key={course.code + meeting.code} className="class" data-shade={courses.indexOf(course) % 6} to="course-detail" params={{courseCode: course.code}}
           style={{top: place(meeting.startsAt) + 1, height: place(meeting.endsAt) - place(meeting.startsAt) - 2}}
           title={`${course.title}, ${clock(meeting.startsAt)} to ${clock(meeting.endsAt)}${meeting.venue ? `, ${meeting.venue}` : ''}`}>
-          <b>{course.title}</b><span className="sr-only">, {clock(meeting.startsAt)} to {clock(meeting.endsAt)}, </span><span>{[meeting.venue, meeting.code].filter(Boolean).join(', ')}</span>
+          <b><CourseCode course={course}/></b><span className="sr-only">, {clock(meeting.startsAt)} to {clock(meeting.endsAt)}, </span><span>{[meeting.venue, meeting.code].filter(Boolean).join(', ')}</span>
         </Go>)}
       </div>)}
     </div>;
