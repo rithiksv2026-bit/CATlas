@@ -25,16 +25,16 @@ function Card({line, to, label, left, title, foot}: {line: string; to: 'exams' |
   </Go></li>;
 }
 
-/** The next exam, the next deadline and the next holiday. Each says so when there is none. */
-export function HomeAhead({stops}: {stops: Stop[]}) {
+/** The next exam, the next deadline and the next holiday. Each says so when there is none. `above` is already the headline of the page. */
+export function HomeAhead({stops, above}: {stops: Stop[]; above?: Stop}) {
   const {sourceReports, academicCalendar = []} = useApp();
   const exam = stops.find(stop => stop.line === 'vtop'), work = stops.find(stop => stop.line !== 'vtop'), holiday = nextHoliday(academicCalendar);
   const away = holiday && dayDistance(holiday.date);
   return <ul className="ahead" aria-label="What is next">
-    {exam ? <Card line="vtop" to="exams" label="Next exam" left={timeLeft(exam)} title={exam.event.courseTitle || exam.event.title}
+    {exam && exam === above ? null : exam ? <Card line="vtop" to="exams" label="Next exam" left={timeLeft(exam)} title={exam.event.courseTitle || exam.event.title}
       foot={[examName(exam.event), dateOf(exam.day), clock(exam.event.startsAt), exam.event.venue].filter(Boolean).join(', ')}/>
       : <Card line="vtop" to="exams" label="Next exam" title="No exams published" foot={checked('VTOP', sourceReports.vtop)}/>}
-    {work ? <Card line={work.line} to="deadlines" label="Next deadline" left={timeLeft(work)} title={work.event.title}
+    {work && work === above ? null : work ? <Card line={work.line} to="deadlines" label="Next deadline" left={timeLeft(work)} title={work.event.title}
       foot={[work.event.courseTitle || work.event.courseCode, dateOf(work.day), work.clock].filter(Boolean).join(', ')}/>
       : <Card line="lms" to="deadlines" label="Next deadline" title="Nothing due" foot={checked('LMS', sourceReports.lms)}/>}
     {holiday && <Card line="room" to="calendar" label="Next holiday" left={away ? [String(away), away === 1 ? 'day' : 'days'] : ['', 'Today']} title={holiday.title} foot={dateOf(holiday.date)}/>}

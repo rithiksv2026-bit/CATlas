@@ -3,7 +3,7 @@ import { Button } from './Button.js';
 
 export interface SeatingCardProps {
   venue: string;
-  row: string;
+  row?: string;
   seatNo: string;
   /** Only added to the copied text. The page shows it with the date and time. */
   reportingTime?: string;
@@ -25,7 +25,7 @@ export function SeatingCard({
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   async function copyAllocation() {
-    const parts = [`Venue: ${venue}`, `Row: ${row}`, `Seat: ${seatNo}`];
+    const parts = [`Venue: ${venue}`, ...(row ? [`Row: ${row}`] : []), `Seat: ${seatNo}`];
     if (reportingTime) parts.push(`Report: ${reportingTime}`);
     try {
       await navigator.clipboard.writeText(parts.join(' | '));
@@ -50,10 +50,10 @@ export function SeatingCard({
         </div>
       </div>
 
-      <dl className="facts">
-        <div><dt>Row</dt><dd>{masked ? MASK_SHORT : row}</dd></div>
+      {(row || examSlot) && <dl className="facts">
+        {row && <div><dt>Row</dt><dd>{masked ? MASK_SHORT : row}</dd></div>}
         {examSlot && <div><dt>Slot</dt><dd>{examSlot}</dd></div>}
-      </dl>
+      </dl>}
 
       <div className="actions">
         <Button

@@ -101,7 +101,7 @@ export function App() {
   },[mobileMore]);
   useEffect(()=>{
     setMobileMore(false);
-    if (typeof window.scrollTo === 'function') window.scrollTo({top:0});
+    if (typeof window.scrollTo === 'function') window.scrollTo({top:Number(window.history.state?.y) || 0,behavior:'instant'});
   },[activeScreen]);
   const appInstall=useAppInstall();
   const startWorkspace=useCallback(async()=>{
@@ -214,7 +214,10 @@ export function App() {
     </div>}
     <header className="chrome ink">
       {phone && showWorkspace && !home ? <>
-        {parent && <Go to={parent} className="p-round" data-back="" aria-label="Back"><ChevronLeft size={22} aria-hidden="true"/></Go>}
+        {parent && <Go to={parent} className="p-round" data-back="" aria-label="Back" onClick={event=>{
+          // Return to the page it was opened from. A page opened by its address has none, so it leads to its parent.
+          if (window.history.state?.inApp) { event.preventDefault(); window.history.back(); }
+        }}><ChevronLeft size={22} aria-hidden="true"/></Go>}
         <span className="p-title" aria-hidden="true">{isHelp ? 'Help' : [...main,...tools].find(item=>item.id===active)?.label}</span>
       </> : <Go to={isAuthenticated?'dashboard':'landing'} className="brand no-underline" aria-label="CATlas">
         <img src="/icons/catlas-eye.svg" width="36" height="36" alt=""/><span>CATlas</span>
@@ -249,7 +252,7 @@ export function App() {
         <span>Created by <strong>RITHIK SV</strong></span>
       </footer>}
     </main>
-    {showWorkspace && !activeTutorial && !showLogin && <ArrivalAnnouncement/>}
+    {showWorkspace && home && !activeTutorial && !showLogin && <ArrivalAnnouncement/>}
     {activeTutorial && tutorialStep!==null &&
       <AppTutorial step={tutorialStep} onStep={setTutorialStep} onClose={closeTutorial} onHelp={openHelp}/>}
     {showWorkspace && <nav ref={mobileNavRef} className="tabbar" aria-label="Mobile navigation">

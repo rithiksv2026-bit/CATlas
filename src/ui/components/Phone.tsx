@@ -45,7 +45,7 @@ function StopLink({stop, children, ...props}: {stop: Stop} & React.AnchorHTMLAtt
 }
 
 /** Work in the order it arrives. The time left is the largest thing in each row. */
-export function PhoneStops({stops, first = 8, arrived}: {stops: Stop[]; first?: number; arrived?: Set<string>}) {
+export function PhoneStops({stops, first = 8, oneCourse = false, arrived}: {stops: Stop[]; first?: number; oneCourse?: boolean; arrived?: Set<string>}) {
   const [all, setAll] = useState(false), ids = useId();
   return <div className="p-stack">
     <ul className="p-list">{(all ? stops : stops.slice(0, first)).map(stop => {
@@ -53,7 +53,7 @@ export function PhoneStops({stops, first = 8, arrived}: {stops: Stop[]; first?: 
       return <li key={stop.event.id} data-event-id={stop.event.id}>
         <StopLink stop={stop} className="p-item" aria-labelledby={id} aria-describedby={`${id}-course ${id}-when`} data-new={arrived?.has(stop.event.id) || undefined}>
           <span className="p-left" data-line={stop.line}>{number && <b>{number}</b>}<small>{unit}</small></span>
-          <span className="p-main"><strong id={id}>{nameOf(stop)}{opens && <span className="sr-only"> opens {stop.line.toUpperCase()}</span>}</strong><span id={`${id}-course`}>{[courseOf(stop), placeOf(stop)].filter(Boolean).join(', ')}</span></span>
+          <span className="p-main"><strong id={id}>{nameOf(stop)}{opens && <span className="sr-only"> opens {stop.line.toUpperCase()}</span>}</strong><span id={`${id}-course`}>{!oneCourse && courseOf(stop)}{placeOf(stop) && <>{!oneCourse && courseOf(stop) ? ', ' : ''}<span className="p-place">{placeOf(stop)}</span></>}</span></span>
           <span className="p-end" id={`${id}-when`}><b>{on(stop.day, {weekday: 'short', day: 'numeric', month: 'short'})}</b><span>{stop.verb === 'opens' ? 'Opens ' : ''}{stop.clock ?? 'All day'}</span></span>
         </StopLink>
       </li>;
@@ -152,13 +152,16 @@ export function CourseCards({courses}: {courses: Course[]}) {
 }
 
 const FILE_ICON: Record<string, typeof FileText> = {Folder, Link: Link2, Book: BookOpen};
-export function PhoneFiles({files}: {files: CanonicalEvent[]}) {
-  return <ul className="p-list">{files.map(file => {
+export function PhoneFiles({files, first = 6}: {files: CanonicalEvent[]; first?: number}) {
+  const [all, setAll] = useState(false);
+  return <div className="p-stack"><ul className="p-list">{(all ? files : files.slice(0, first)).map(file => {
     const type = arrivalType(file), Icon = FILE_ICON[type] ?? FileText, href = safeHref(file.submissionUrl);
     const body = <><span className="p-icon"><Icon size={20} aria-hidden="true"/></span>
       <span className="p-main"><strong>{file.title}</strong><span>{type}{file.arrivedAt ? `, added ${formatRelativeAge(Date.parse(file.arrivedAt))}` : ''}</span></span></>;
     return <li key={file.id} data-event-id={file.id}>{href ? <a className="p-item p-file" href={href} target="_blank" rel="noopener noreferrer">{body}</a> : <div className="p-item p-file">{body}</div>}</li>;
-  })}</ul>;
+  })}</ul>
+    {files.length > first && <button type="button" className="p-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${files.length}`}</button>}
+  </div>;
 }
 
 /** The first thing on Home: how long is left, and for what. */

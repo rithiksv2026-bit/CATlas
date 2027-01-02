@@ -107,6 +107,16 @@
   .app[data-shell] .facts { grid-template-columns: 1fr 1fr; gap: 10px; }
   .app[data-shell] .facts > div { padding: 14px 16px; border-radius: 20px; background: var(--surface); }
   .app[data-shell] .facts dd { font-size: 1.0625rem; }
+  .app[data-shell] .exam-page > section > .facts { grid-template-columns: 3fr 2fr; }
+  .app[data-shell] .exam-page > section > .facts dd { white-space: nowrap; font-size: 1rem; }
+  .app[data-shell] .facts > div:first-child:nth-last-child(3) { grid-column: 1 / -1; }
+  .app[data-shell] .panel .facts > div { padding: 0; background: none; }
+  /* A room and seat must never be cut off. They move to their own line instead. */
+  .p-main > span:has(> .p-place) { white-space: normal; }
+  .p-place { display: inline-block; }
+  .p-home .notice { flex-wrap: nowrap; }
+  .p-home .notice > p:first-child { flex: 1 1 0; }
+  #arrivals-heading { scroll-margin-top: calc(76px + env(safe-area-inset-top)); }
   .app[data-shell] .check { padding-block: 6px; }
   .input { min-height: 52px; border-radius: 16px; }
 
@@ -148,7 +158,10 @@
   .dialog-body { padding: 16px 20px 24px; }
   .dialog .icon-btn { border-radius: 50%; }
   .toast { border-radius: 20px; bottom: calc(88px + env(safe-area-inset-bottom)); }
-  .arrival { bottom: calc(88px + env(safe-area-inset-bottom)); border-radius: 26px; background: #15181c; }
+  .arrival { bottom: calc(88px + env(safe-area-inset-bottom)); border-radius: 26px; background: #15181c; padding: 18px 150px 18px 18px; }
+  .arrival .actions { position: absolute; right: 14px; bottom: 14px; }
+  .arrival .actions .btn { min-height: 40px; padding-inline: 16px; }
+  .arrival > div[role=status] { min-height: 74px; }
 }
 @keyframes p-show { to { opacity: 1; } }
 @keyframes p-page { from { opacity: 0; transform: translateY(10px); } }

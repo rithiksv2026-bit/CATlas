@@ -26,7 +26,7 @@ export function ExamDetailScreen() {
   const status = exam.status === 'cancelled' ? 'cancelled' : over ? 'completed' : exam.status === 'moved' ? 'rescheduled'
     : exam.status === 'unconfirmed_missing' ? 'awaiting verification' : undefined;
   const starts = exam.startsOn ? new Date(exam.startsOn + 'T00:00:00Z') : undefined;
-  const reporting = clock(exam.reportingAt);
+  const reporting = clock(exam.reportingAt), session = publishedExamSession(exam.examSession);
   const recorded = changes.filter(change => change.eventId === exam.id).map(change => ({
     fieldName: change.fieldName, previousValue: change.oldValue || '', newValue: change.newValue || '', detectedAt: change.detectedAt}));
   const onTimetable = timetable?.registrations.some(row => row.courseCode === exam.courseCode);
@@ -42,7 +42,7 @@ export function ExamDetailScreen() {
       <div><dt>Date</dt><dd>{starts && Number.isFinite(starts.getTime()) ? <time dateTime={exam.startsOn}>{dateFormat.format(starts)}</time> : 'Not published'}</dd></div>
       <div><dt>Time</dt><dd>{exam.startsAt ? `${clock(exam.startsAt)}${exam.endsAt ? ` to ${clock(exam.endsAt)}` : ''}` : 'Not published'}</dd></div>
       <div><dt>Report by</dt><dd>{reporting ?? 'Not published'}</dd></div>
-      <div><dt>Session</dt><dd>{publishedExamSession(exam.examSession)}</dd></div>
+      {session.replace(/\W/g, '').toUpperCase() !== examName(exam).replace(/\W/g, '').toUpperCase() && <div><dt>Session</dt><dd>{session}</dd></div>}
     </dl></section>
     <div className="split">
       {over ? <p className="muted">This exam is over.</p> : <StudyList exam={exam}/>}
@@ -50,7 +50,7 @@ export function ExamDetailScreen() {
         <section className="section" aria-labelledby="seating-heading">
           <h2 id="seating-heading">Room and seat</h2>
           {exam.venue || exam.seatLocation || exam.seatNo
-            ? <SeatingCard key={exam.id} venue={exam.venue || 'Not published'} row={exam.seatLocation || 'Not published'} seatNo={exam.seatNo || 'Not published'}
+            ? <SeatingCard key={exam.id} venue={exam.venue || 'Not published'} row={exam.seatLocation} seatNo={exam.seatNo || 'Not published'}
               reportingTime={reporting} examSlot={exam.slot}/>
             : <p className="muted">VTOP has not published a room or seat yet. Sync again closer to the exam.</p>}
         </section>
