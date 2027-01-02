@@ -212,8 +212,8 @@
   .beat-list h2 { font-size: 1.5rem; }
 
   /* Uploads: sheets of paper with a folded corner */
-  .sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
-  .sheets > li { display: grid; max-width: 340px; }
+  .sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+  .sheets > li { display: grid; }
   .sheet { --fold: 26px; position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 196px; padding: 18px; background: linear-gradient(225deg, transparent calc(var(--fold) * .7071), var(--surface) 0); color: var(--ink); text-decoration: none; transition: transform .3s var(--ease); }
   .sheet::before { content: ''; position: absolute; top: 0; right: 0; width: var(--fold); height: var(--fold); background: linear-gradient(225deg, transparent 50%, var(--glow) 0); transition: width .3s var(--ease), height .3s var(--ease); }
   a.sheet:hover { transform: translateY(-4px); }
@@ -224,7 +224,7 @@
 
   /* The eye opens when something new has arrived */
   .arrival { position: fixed; right: 20px; bottom: 20px; z-index: 55; width: min(390px, calc(100vw - 32px)); display: grid; gap: 14px; padding: 20px 132px 20px 20px; border-radius: 22px; overflow: hidden; background: #15181c; color: #fff; box-shadow: 0 0 0 1px var(--line-2), 0 24px 60px -10px rgb(0 0 0 / .7); animation: toast-in .5s var(--ease); }
-  .arrival img { position: absolute; inset: 0 0 0 auto; width: 58%; height: 100%; object-fit: cover; object-position: 40% 50%; -webkit-mask-image: linear-gradient(90deg, transparent, #000 75%); mask-image: linear-gradient(90deg, transparent, #000 75%); animation: eye-open 1.2s cubic-bezier(.6, 0, .2, 1) .25s backwards; }
+  .arrival img { position: absolute; inset: 0 0 0 auto; width: 42%; height: 100%; object-fit: cover; object-position: 40% 50%; -webkit-mask-image: linear-gradient(90deg, transparent, #000 75%); mask-image: linear-gradient(90deg, transparent, #000 75%); animation: eye-open 1.2s cubic-bezier(.6, 0, .2, 1) .25s backwards; }
   .arrival > div { position: relative; }
   .arrival h2 { font-size: 1.25rem; line-height: 1.15; color: #fff; overflow-wrap: anywhere; }
   .arrival p { margin-top: 4px; color: #dfe2e8; font-size: .875rem; }
