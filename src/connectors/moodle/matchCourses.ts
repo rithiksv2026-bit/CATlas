@@ -7,8 +7,8 @@ const contains = (text: string, value: string) => !!value && ` ${text} `.include
 // parenthesized or after a dash. Strip only explicit known school suffixes.
 // Moodle's actual teacher labels append the numeric university staff identifier.
 export const stripStaffIdentifier = (value:string) => value.replace(/(?<=[\p{L}.])\s+(?:[0-9]{5,6}|\([0-9]{5,6}\))\s*$/u,'').trim();
-const normalizeFaculty = (value: string) => normalize(stripStaffIdentifier(value)
-  .replace(/\s*(?:[-–]\s*|\(\s*)(?:SCOPE|SENSE|SAS|SCE|SSL|SCHOOL OF ADVANCED SCIENCES)\s*\)?\s*$/i,''))
+export const normalizeFaculty = (value: string) => normalize(stripStaffIdentifier(value)
+  .replace(/\s*(?:[-–]\s*|\(\s*)(?:SCOPE|SENSE|SELECT|SMEC|SAS|SCE|SSL|VITBS|VITSOL|SCHOOL OF ADVANCED SCIENCES)\s*\)?\s*$/i,''))
   .replace(/^(?:(?:DR|PROF|PROFESSOR|MR|MRS|MS)\s+)+/, '').trim();
 const academicTitle = (title:string) => normalize(title.replace(/\s*\(\s*(?:embedded\s+(?:theory|lab)|(?:theory|lab)\s+only|online\s+course|project\s+only|practical\s+only)\s*\)\s*$/i,''));
 
@@ -16,6 +16,34 @@ const academicTitle = (title:string) => normalize(title.replace(/\s*\(\s*(?:embe
 export function sameFacultyLabel(a:string,b:string) {
   const label=(value:string)=>normalizeFaculty(value.replace(/^[^:]*:\s*/, '')).split(' ').filter(Boolean).sort().join(' ');
   return !!label(a) && label(a)===label(b);
+}
+/** One added, missing or changed letter in a long name. Short names differ by a letter too often to risk it. */
+function oneLetterApart(a:string,b:string) {
+  if(Math.min(a.length,b.length)<7||Math.abs(a.length-b.length)>1)return false;
+  let start=0;
+  while(start<a.length&&a[start]===b[start])start++;
+  let end=0;
+  while(end<Math.min(a.length,b.length)-start&&a[a.length-1-end]===b[b.length-1-end])end++;
+  return Math.max(a.length,b.length)-start-end<=1;
+}
+
+/** The same person written another way: initials for full names, joined or split names, or one spelling slip.
+ * Every part must be accounted for. An extra part on either side can be another teacher, so it never matches. */
+export function compatibleFaculty(a:string,b:string) {
+  const parts=(value:string)=>normalizeFaculty(value.replace(/^[^:]*:\s*/, '')).split(' ').filter(Boolean);
+  const left=parts(a);
+  let right=parts(b);
+  if(!left.length||!right.length)return false;
+  if(left.join('')===right.join(''))return true;
+  if(left.length!==right.length)return false;
+  const rest=left.filter(part=>{const at=right.indexOf(part);if(at<0)return true;right=right.filter((_,index)=>index!==at);return false;});
+  if(!left.some(part=>part.length>=3&&!rest.includes(part)))return false;
+  for(const part of rest) {
+    const at=right.findIndex(other=>(part.length===1||other.length===1)?part[0]===other[0]:oneLetterApart(part,other));
+    if(at<0)return false;
+    right=right.filter((_,index)=>index!==at);
+  }
+  return true;
 }
 // Accept separators between the alphabetic prefix and numeric part, not fuzzy subject names.
 export function hasCode(title:string,raw:string){
@@ -38,6 +66,17 @@ export function courseCandidates(course: MoodleCourse, registrations: TimetableR
       (courseTitle.length >= 8 && contains(title, courseTitle));
   });
 }
+
+/** One subject can have several classes, such as theory and lab. Keep a teacher, title or slot only when all of them agree. */
+export function combineClasses(rows:TimetableRegistration[]):TimetableRegistration {
+  const same=(field:'faculty'|'slot'|'courseTitle')=>new Set(rows.map(row=>row[field])).size===1?rows[0]![field]:undefined;
+  return {courseCode:rows[0]!.courseCode,classId:rows.map(row=>row.classId).sort().join(' / '),courseTitle:same('courseTitle'),faculty:same('faculty'),slot:same('slot')};
+}
+
+/** Teacher names from a course page, without role labels, staff numbers or shared administrator accounts. */
+export const publishedTeachers = (teachers = '') => [...new Set(teachers.split('\n')
+  .map(name => stripStaffIdentifier(name.replace(/^[^:]*:\s*/, '').trim()))
+  .filter(name => name && !/\b(?:admin(?:istrator)?|support|help\s?desk)\b/i.test(name)))].slice(0, 10);
 
 /** A unique enrolled Moodle shell can identify a subject, not a faculty section.
  * VITOL also publishes its term in the shell title; require it to match VTOP.
@@ -71,13 +110,19 @@ export function matchCourses(courses: MoodleCourse[], registrations: TimetableRe
     const description = normalize(typeof course.summary === 'string' ? course.summary.replace(/<[^>]*>/g, ' ') : '');
     const teacherNames = (course.teachers || '').split('\n')
       .map(teacher => normalizeFaculty(teacher.replace(/^[^:]*:\s*/, '')));
-    const scored = courseCandidates(course, uniqueRegistrations).flatMap(registration => {
+    const tokens=(value:string)=>value.split(' ').filter(Boolean).sort().join(' ');
+    const teaches=(registration:TimetableRegistration)=>{const name=facultyName(registration.faculty);return !!name&&teacherNames.some(teacher=>teacher===name||tokens(teacher)===tokens(name));};
+    const possible=courseCandidates(course, uniqueRegistrations);
+    // Another spelling counts only if no name fits exactly and it points to a single timetable teacher.
+    const similar=requireTimetableFaculty&&!possible.some(teaches)
+      ? possible.filter(row=>teacherNames.some(teacher=>compatibleFaculty(teacher,facultyName(row.faculty)))) : [];
+    const oneTeacher=new Set(similar.map(row=>facultyName(row.faculty))).size===1;
+    const scored = possible.flatMap(registration => {
       const exactClass = contains(title, normalize(registration.classId));
       const code = hasCode(title, registration.courseCode);
       const name = facultyName(registration.faculty);
-      const tokens=(value:string)=>value.split(' ').filter(Boolean).sort().join(' ');
       const officialTeacher = requireTimetableFaculty
-        ? !!name && teacherNames.some(teacher=>teacher===name||tokens(teacher)===tokens(name))
+        ? teaches(registration) || (oneTeacher && similar.includes(registration))
         : contains(normalize(course.teachers || ''), name);
       if (requireTimetableFaculty && !officialTeacher) return [];
       const facultyMatch = contains(title, name) || contains(description, name);

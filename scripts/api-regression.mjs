@@ -54,10 +54,12 @@ try {
   MoodleClient.prototype.courseTeachers=async(_,id)=>id===7?'Teacher: Iris Example':'Teacher: Wrong Person';
   const assignment={id:1,name:'Synthetic DA',component:'mod_assign',eventtype:'due',timestart:4102444800,course:{id:7,shortname:'TEST1001'}};
   MoodleClient.prototype.calendar=async function(){return this.host.startsWith('vitol')?[{...assignment,component:'mod_quiz',eventtype:'close',action:{url:`https://${this.host}/mod/quiz/view.php?id=25`}}]:[assignment,{...assignment,id:2,course:{id:8,shortname:'TEST1001'}}];};
+  MoodleClient.prototype.materials=async(_,id)=>id===7?[{moduleId:'31',type:'resource',title:'Synthetic notes'}]:[];
   MoodleClient.prototype.activity=async()=>({courseId:7,courseName:'TEST1001',title:'Synthetic quiz',deadline:'2100-01-01T00:00:00.000Z',isCompleted:true});
   for(const [source,path] of [['lms','assignments'],['vitol','quizzes']]){
     const r=await req('/api/v1/sync',cookie,post({source}));assert([200,502].includes(r.status));const out=await (await req('/api/v1/'+path,cookie)).json();assert.equal(out.count,1,JSON.stringify(out));const matched=out.events.find(event=>event.semesterId===semester);assert.equal(matched?.classId,'CH0001');assert.equal(matched?.ownerUserId,'STUDENT_A');assert(!out.events.some(event=>event.semesterVerification==='unverified'));
   }
+  const everything=await (await req('/api/v1/events',cookie)).json();assert.deepEqual(everything.events.filter(event=>event.kind==='material').map(event=>[event.title,event.classId]),[['Synthetic notes','CH0001']]);
   assert.equal(replies.length,0);assert(requests.every(r=>r.options.hostname==='vtopcc.vit.ac.in'&&r.options.rejectUnauthorized===true));
   const logout=await req('/api/v1/logout',cookie,post({}));assert.equal(logout.status,200);assert.equal((await req('/api/v1/exams',cookie)).status,401);
   console.log('PASS: versioned HTTP API, attended synthetic login, challenge binding, timetable, exam isolation, cross-origin rejection, timetable recovery/fail-closed, LMS and VITOL filtering, logout');

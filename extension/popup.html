@@ -7,7 +7,34 @@
     <ul id="portals"></ul>
     <button id="sync" class="primary" type="button">Sync now</button>
     <p id="hint" role="status"></p>
-    <footer><a id="open" href="#">Open CATlas</a><button id="unlink" type="button">Unlink browser</button></footer>
+    <section id="vault" aria-labelledby="vault-heading">
+      <h2 id="vault-heading">Saved sign-ins</h2>
+      <div id="vault-open" hidden>
+        <ul id="logins"></ul>
+        <p class="actions"><button id="pin-toggle" type="button">Add a PIN</button><button id="vault-lock" type="button">Lock</button><button id="vault-forget" type="button">Delete all</button></p>
+      </div>
+      <form id="vault-form" hidden>
+        <p id="vault-title" class="form-title">VTOP sign-in</p>
+        <input id="login-portal" type="hidden" value="vtop">
+        <label for="login-name">Username</label><input id="login-name" autocomplete="off" spellcheck="false" maxlength="80" required>
+        <label for="login-password">Password</label><input id="login-password" type="password" autocomplete="off" maxlength="200" required>
+        <div id="site-field" hidden><label for="login-site">VITOL address</label><select id="login-site"><option value="">Not sure</option><option>vitolcc.vit.ac.in</option><option>vitolcc1.vit.ac.in</option><option>vitolcc2.vit.ac.in</option></select></div>
+        <p class="note">Encrypted on this computer and never sent to CATlas. You only enter the CAPTCHA.</p>
+        <button class="primary" type="submit">Save</button>
+        <button id="vault-cancel" type="button">Cancel</button>
+      </form>
+      <form id="vault-unlock" hidden>
+        <label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{6,12}" maxlength="12" required>
+        <button class="primary" type="submit">Unlock</button>
+        <button id="vault-forgot" type="button">Forgot it? Delete saved sign-ins</button>
+      </form>
+      <form id="pin-form" hidden>
+        <label for="new-pin">New PIN, 6 to 12 digits</label><input id="new-pin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{6,12}" maxlength="12" required>
+        <button class="primary" type="submit">Set PIN</button>
+      </form>
+      <p id="vault-note" role="status"></p>
+    </section>
+    <footer><a id="open" href="#">Open CATlas</a><button id="unlink" type="button">Unlink and delete sign-ins</button></footer>
   </main>
   <main id="unlinked" hidden>
     <p>Link this browser to CATlas to bring in your exams, assignments and quizzes.</p>
@@ -17,7 +44,7 @@
         <div><input id="code" name="code" autocomplete="off" spellcheck="false" maxlength="14" placeholder="XXXXX-XXXXX"><button type="submit">Link</button></div>
       </form></details>
     <p id="pair-error" role="alert"></p>
-    <p class="note">You sign in on VIT's own pages. This extension never sees your password and sends only dates, venues and course details.</p>
+    <p class="note">You sign in on VIT's own pages. If you save your sign-in here, it stays encrypted on this computer. CATlas receives only dates, venues, course and teacher names.</p>
   </main>
   <script src="popup.js"></script>
 </body>

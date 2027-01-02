@@ -1,37 +1,43 @@
-import React, {useEffect, useRef, useState} from 'react';
-import {ArrowLeft, CalendarDays, Check, Clock3, Plus, QrCode, Trash2, Users} from 'lucide-react';
+import React, {useEffect, useId, useRef, useState} from 'react';
+import {ArrowLeft, QrCode, Trash2} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
 import {Button} from '../components/Button.js';
+import {Go} from '../components/Go.js';
 import {PlannerEventForm} from '../components/PlannerEventForm.js';
 import {Modal} from '../components/Modal.js';
 import {parseUtcDateKey, safeFormatDate, safeHref} from '../format.js';
 import type {ClassroomAction, RoomDeadline} from '../../domain/classrooms.js';
 
 const todayInIndia = new Intl.DateTimeFormat('en-CA', {
-  timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit',
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
 });
-const monthLabel = new Intl.DateTimeFormat('en-IN', {month:'short', timeZone:'UTC'});
-const dayLabel = new Intl.DateTimeFormat('en-IN', {day:'numeric', month:'long', year:'numeric', timeZone:'UTC'});
-const roleLabels = {cr:'Leader', moderator:'Helper', member:'Member'};
-const kindLabels = {event:'Event', reminder:'Reminder', deadline:'Deadline', project:'Project'};
+const shortDateLabel = new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+const dayLabel = new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
+const roleLabels = {cr: 'Leader', moderator: 'Helper', member: 'Member'};
+const kindLabels = {event: 'Event', reminder: 'Reminder', deadline: 'Deadline', project: 'Project'};
 
 function ReminderRow({item, children}: {item: RoomDeadline; children?: React.ReactNode}) {
   const date = parseUtcDateKey(item.date);
   const link = safeHref(item.submissionLink);
-  return <li className="classroom-reminder-row" data-done={item.isCompleted || undefined}>
-    <time className="classroom-date" dateTime={item.date} aria-label={safeFormatDate(date, dayLabel, item.date)}>
-      <span>{safeFormatDate(date, monthLabel, 'TBD')}</span><strong>{date ? date.getUTCDate() : '—'}</strong>
+  const metaParts = [
+    kindLabels[item.kind],
+    item.time ? `${item.time} IST` : undefined,
+    item.postedBy,
+  ].filter(Boolean);
+  return <li className="row" data-done={item.isCompleted || undefined}>
+    <time className="row-time" dateTime={item.date} aria-label={safeFormatDate(date, dayLabel, item.date)}>
+      {safeFormatDate(date, shortDateLabel, 'TBD')}
     </time>
-    <div className="classroom-reminder-copy">
-      <div className="classroom-reminder-title">
-        <strong>{item.title}</strong>
-        {item.isCompleted && <span className="classroom-done"><Check size={13} aria-hidden="true"/> Done</span>}
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="row-title">{item.title}</span>
+        {item.isCompleted && <span className="tag" data-tone="ok">Done</span>}
       </div>
-      <p className="classroom-reminder-meta">{kindLabels[item.kind]}{item.time ? ' · ' + item.time + ' IST' : ''} · {item.postedBy}</p>
-      {item.notes && <p className="classroom-reminder-notes">{item.notes}</p>}
-      {link && <a className="workspace-text-link" href={link} target="_blank" rel="noopener noreferrer">Open link</a>}
+      <p className="row-sub">{metaParts.join(', ')}</p>
+      {item.notes && <p className="small muted mt-1">{item.notes}</p>}
+      {link && <a className="link small mt-1" href={link} target="_blank" rel="noopener noreferrer">Open link</a>}
     </div>
-    {children && <div className="classroom-row-actions">{children}</div>}
+    {children && <div className="row-side"><div className="actions">{children}</div></div>}
   </li>;
 }
 
@@ -44,6 +50,7 @@ export function RoomDetailScreen() {
   const [deleteError, setDeleteError] = useState('');
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const reminderPanel = useRef<HTMLElement>(null);
+  const confirmId = useId();
   useEffect(() => {
     setEditing(null);
     setConfirmation('');
@@ -51,15 +58,24 @@ export function RoomDetailScreen() {
     deleteDialog.current?.close();
   }, [selectedRoomId]);
   const room = rooms.find(item => item.id === selectedRoomId);
-  if (!room) return <section className="workspace-panel space-y-3">
-    <h1 role={classroomsLoading ? 'status' : undefined}>{classroomsLoading ? 'Loading class group…' : 'Class group unavailable.'}</h1>
-    <Button onClick={() => navigateTo('rooms')}>Back to Classrooms</Button>
-  </section>;
+  const back = <Go className="link justify-self-start" to="rooms"><ArrowLeft size={16} aria-hidden="true"/>All classrooms</Go>;
+  if (!room) return <div className="page">
+    {back}
+    <div className="empty">
+      <h1 role={classroomsLoading ? 'status' : undefined}>{classroomsLoading ? 'Loading class group…' : 'Class group unavailable.'}</h1>
+      <Button onClick={() => navigateTo('rooms')}>Back to Classrooms</Button>
+    </div>
+  </div>;
 
   const canPublish = room.userRole !== 'member';
   const isLeader = room.userRole === 'cr';
   const reminders = room.deadlines.slice().sort((a, b) =>
     a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''));
+  const subtitle = [
+    room.courseCode,
+    `${room.memberCount} ${room.memberCount === 1 ? 'member' : 'members'}`,
+    roleLabels[room.userRole],
+  ].filter(Boolean).join(', ');
 
   async function update(action: ClassroomAction) {
     setBusy(true);
@@ -72,7 +88,7 @@ export function RoomDetailScreen() {
     setDeleting(true);
     setDeleteError('');
     try {
-      const result = await classroomAction({type:'delete', roomId:room.id, name:confirmation});
+      const result = await classroomAction({type: 'delete', roomId: room.id, name: confirmation});
       if (result) {
         deleteDialog.current?.close();
         navigateTo('rooms');
@@ -84,106 +100,105 @@ export function RoomDetailScreen() {
     }
   }
 
-  return <div className="classroom-page">
-    <button type="button" className="workspace-text-link" onClick={() => navigateTo('rooms')}>
-      <ArrowLeft size={16} aria-hidden="true"/> All classrooms
-    </button>
-    <header className="classroom-hero">
-      <div className="classroom-hero-main">
-        <span className="classroom-hero-icon"><Users size={26} aria-hidden="true"/></span>
-        <div>
-          {room.courseCode && <p className="workspace-kicker">{room.courseCode}</p>}
-          <h1>{room.name}</h1>
-          <p className="classroom-hero-meta">{room.memberCount} {room.memberCount === 1 ? 'member' : 'members'} <span>·</span> {roleLabels[room.userRole]}</p>
-        </div>
+  return <div className="page">
+    {back}
+    <header className="page-head">
+      <div>
+        <h1>{room.name}</h1>
+        <p>{subtitle}</p>
       </div>
-      <Button variant="outline" className="classroom-invite" leftIcon={<QrCode size={17} aria-hidden="true"/>}
-        onClick={() => navigateTo('invite', {roomId:room.id})}>Share invite</Button>
+      <Button variant="outline" leftIcon={<QrCode size={16} aria-hidden="true"/>}
+        onClick={() => navigateTo('invite', {roomId: room.id})}>Share invite</Button>
     </header>
 
-    <div className="classroom-layout">
-      <div className="classroom-stack">
-        <section className="workspace-panel classroom-composer" ref={reminderPanel}>
-          <div className="classroom-panel-heading"><Plus size={20} aria-hidden="true"/>
-            <h2>{canPublish ? 'Add a reminder' : 'Suggest a reminder'}</h2>
-          </div>
+    <div className="split">
+      <div className="stack">
+        <section className="panel" ref={reminderPanel}>
+          <h2>{canPublish ? 'Add a reminder' : 'Suggest a reminder'}</h2>
           <PlannerEventForm key={room.id} date={todayInIndia.format(new Date())} roomId={room.id} quick/>
         </section>
 
-        <section className="workspace-panel">
-          <div className="classroom-panel-heading"><CalendarDays size={20} aria-hidden="true"/><h2>Class reminders</h2></div>
-          {reminders.length === 0 ? <div className="classroom-empty">
+        <section className="section">
+          <h2>Class reminders</h2>
+          {reminders.length === 0 ? <div className="empty">
             <p>No reminders yet.</p>
-            <button type="button" className="workspace-text-link"
+            <button type="button" className="link"
               onClick={() => reminderPanel.current?.querySelector<HTMLInputElement>('input[name="title"]')?.focus()}>
               {canPublish ? 'Add the first reminder' : 'Suggest the first reminder'}
             </button>
-          </div> : <ul className="classroom-list">
+          </div> : <ul className="rows">
             {reminders.map(item => <ReminderRow key={item.id} item={item}>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void update({type:'complete',roomId:room.id,eventId:item.id,completed:!item.isCompleted})}>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void update({type: 'complete', roomId: room.id, eventId: item.id, completed: !item.isCompleted})}>
                 {item.isCompleted ? 'Mark undone' : 'Mark done'}
               </Button>
               {canPublish && <>
                 <Button size="sm" variant="ghost" disabled={busy} aria-label={'Edit ' + item.title} onClick={() => setEditing(item)}>Edit</Button>
                 <Button size="sm" variant="ghost" disabled={busy} aria-label={'Remove ' + item.title}
-                  onClick={() => void update({type:'remove',roomId:room.id,eventId:item.id})}>Remove</Button>
+                  onClick={() => void update({type: 'remove', roomId: room.id, eventId: item.id})}>Remove</Button>
               </>}
             </ReminderRow>)}
           </ul>}
         </section>
 
-        {room.moderationQueue.length > 0 && <section className="workspace-panel">
-          <div className="classroom-panel-heading"><Clock3 size={20} aria-hidden="true"/><h2>Awaiting approval</h2></div>
-          <ul className="classroom-list">{room.moderationQueue.map(item => <ReminderRow key={item.id} item={item}>
+        {room.moderationQueue.length > 0 && <section className="section">
+          <h2>Awaiting approval</h2>
+          <ul className="rows">{room.moderationQueue.map(item => <ReminderRow key={item.id} item={item}>
             {canPublish && <>
-              <Button size="sm" disabled={busy} onClick={() => void update({type:'approve',roomId:room.id,eventId:item.id})}>Publish</Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void update({type:'remove',roomId:room.id,eventId:item.id})}>Decline</Button>
+              <Button size="sm" disabled={busy} onClick={() => void update({type: 'approve', roomId: room.id, eventId: item.id})}>Publish</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void update({type: 'remove', roomId: room.id, eventId: item.id})}>Decline</Button>
             </>}
           </ReminderRow>)}</ul>
         </section>}
       </div>
 
-      <aside className="classroom-stack" aria-label="Class group management">
-        <section className="workspace-panel">
-          <div className="classroom-panel-heading"><Users size={20} aria-hidden="true"/><h2>Members</h2></div>
-          <ul className="classroom-list">
-            {room.members.map(member => <li key={member.id} className="classroom-member">
-              <div className="classroom-member-name"><strong>{member.name}</strong><span>{roleLabels[member.role]}</span></div>
+      <aside className="stack" aria-label="Class group management">
+        <section className="section">
+          <h2>Members</h2>
+          <ul className="rows">
+            {room.members.map(member => <li key={member.id} className="row" style={{gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center'}}>
+              <div>
+                <p className="row-title">{member.name}</p>
+                <p className="row-sub">{roleLabels[member.role]}</p>
+              </div>
               {isLeader && member.role !== 'cr' && <Button size="sm" variant="outline" disabled={busy}
                 aria-label={(member.role === 'moderator' ? 'Remove helper role from ' : 'Make helper: ') + member.name}
-                onClick={() => void update({type:'role',roomId:room.id,memberId:member.id,role:member.role === 'moderator' ? 'member' : 'moderator'})}>
+                onClick={() => void update({type: 'role', roomId: room.id, memberId: member.id, role: member.role === 'moderator' ? 'member' : 'moderator'})}>
                 {member.role === 'moderator' ? 'Remove helper' : 'Make helper'}
               </Button>}
             </li>)}
           </ul>
         </section>
 
-        {isLeader && <section className="workspace-panel classroom-settings">
+        {isLeader && <section className="section">
           <h2>Group settings</h2>
-          <button type="button" className="classroom-delete-trigger" disabled={busy} onClick={() => {
-            setConfirmation('');
-            setDeleteError('');
-            deleteDialog.current?.showModal();
-          }}><Trash2 size={16} aria-hidden="true"/> Delete class group</button>
+          <Button type="button" variant="danger" size="sm" className="justify-self-start" disabled={busy}
+            leftIcon={<Trash2 size={15} aria-hidden="true"/>}
+            onClick={() => {
+              setConfirmation('');
+              setDeleteError('');
+              deleteDialog.current?.showModal();
+            }}>Delete class group</Button>
         </section>}
       </aside>
     </div>
 
-    <Modal isOpen={!!editing && canPublish} onClose={() => setEditing(null)} title="Edit class reminder" className="planner-dialog">
+    <Modal isOpen={!!editing && canPublish} onClose={() => setEditing(null)} title="Edit class reminder">
       {editing && <PlannerEventForm key={editing.id} date={editing.date} roomId={room.id} existing={editing}
         onSaved={() => setEditing(null)}/>}
     </Modal>
-    {isLeader && <dialog ref={deleteDialog} className="classroom-delete-dialog" aria-labelledby="classroom-delete-heading"
+
+    {isLeader && <dialog ref={deleteDialog} className="native-dialog" aria-labelledby="delete-group-heading"
       onCancel={event => { if (deleting) event.preventDefault(); }}>
-      <form className="space-y-4" onSubmit={event => void deleteGroup(event)}>
-        <h2 id="classroom-delete-heading">Delete {room.name}?</h2>
-        <p>This permanently removes the group and its shared reminders for everyone. The invite link will stop working.</p>
-        <label className="planner-field">Type the exact group name
-          <input autoComplete="off" value={confirmation} maxLength={80} disabled={deleting}
+      <form className="grid gap-4" onSubmit={event => void deleteGroup(event)}>
+        <h2 id="delete-group-heading">Delete {room.name}?</h2>
+        <p className="muted small">This permanently removes the group and its shared reminders for everyone. The invite link will stop working.</p>
+        <div className="field">
+          <label htmlFor={confirmId}>Type the exact group name</label>
+          <input id={confirmId} className="input" autoComplete="off" value={confirmation} maxLength={80} disabled={deleting}
             onChange={event => setConfirmation(event.target.value)}/>
-        </label>
-        {deleteError && <p role="alert">{deleteError}</p>}
-        <div className="classroom-row-actions">
+        </div>
+        {deleteError && <p role="alert" className="field-error">{deleteError}</p>}
+        <div className="actions">
           <Button type="button" variant="outline" autoFocus disabled={deleting} onClick={() => deleteDialog.current?.close()}>Cancel</Button>
           <Button type="submit" variant="danger" isLoading={deleting} disabled={confirmation !== room.name}>Delete group</Button>
         </div>

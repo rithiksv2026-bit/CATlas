@@ -1,4 +1,4 @@
-import {afterEach,describe,it,expect,vi} from 'vitest';
+import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
 import https from 'node:https';
 import {EventEmitter} from 'node:events';
 import {MoodleClient} from '../src/connectors/moodle/moodleClient.js';
@@ -21,6 +21,7 @@ function upstream(replies:Array<{status?:number;headers?:any;body?:string}>){
     };return req;
   }) as any);return requests;
 }
+beforeEach(()=>{vi.spyOn(MoodleClient.prototype,'materials').mockResolvedValue([]);});
 afterEach(()=>vi.restoreAllMocks());
 describe('Moodle attended protocol with fictional data',()=>{
   it('prefers an explicit unsubmitted status over a generic completion button',()=>{

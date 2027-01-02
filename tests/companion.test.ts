@@ -8,6 +8,7 @@ import * as persistence from '../src/persistence/sharedStorage.js';
 import {SharedStorage} from '../src/persistence/sharedStorage.js';
 import * as vtopAuth from '../src/connectors/vtop/vtopAuth.js';
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
+import {VtopConnector} from '../src/connectors/vtop/vtopConnector.js';
 import {MemoryCompanionStore, newPairingCode, readPairingCode, type CompanionStore} from '../src/companion/store.js';
 import {readUpload, toCanonicalEvents, UploadError} from '../src/companion/payload.js';
 
@@ -28,7 +29,8 @@ async function device(cookie: string) {
   const {code} = await (await call('/api/v1/companion/pairing', {kind: 'extension'}, {Cookie: cookie})).json();
   return (await (await call('/api/v1/companion/claim', {code, label: 'Chrome on Windows'})).json()).token as string;
 }
-const events = async (cookie: string) => (await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json()).events;
+/** Without a VTOP timetable, uploaded LMS work waits in the review tray. */
+const waiting = async (cookie: string) => (await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json()).review;
 
 const lms = (over: object = {}, event: object = {}) => ({v: 1, source: 'lms', host: 'lms.vit.ac.in', partial: false, events: [{
   sourceEventId: 'lms:lms.vit.ac.in:activity:assign:501', kind: 'da', title: 'Digital Assignment 1', courseCode: 'TEST1001', classId: 'COURSE-7',
@@ -39,16 +41,36 @@ describe('CATlas Connect pairing and intake', () => {
     const cookie = await workspace(), token = await device(cookie);
     const saved = await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
     expect(await saved.json()).toMatchObject({success: true, received: 1, added: 1});
-    const [event] = await events(cookie);
-    expect(event).toMatchObject({title: 'Digital Assignment 1', origin: 'lms', via: 'companion', provenance: 'official'});
+    expect(await waiting(cookie)).toMatchObject([{key: 'lms.vit.ac.in/7', reason: 'no_timetable', items: [{title: 'Digital Assignment 1'}]}]);
+    expect(repository.getAllEvents()).toMatchObject([{title: 'Digital Assignment 1', origin: 'lms', via: 'companion', provenance: 'official'}]);
     const status = await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json();
+    expect(status.events).toEqual([]);
     expect(status.statusReports.lms).toMatchObject({status: 'live_synced', connectionMethod: 'companion', itemsDetected: 1});
+  });
+  it('asks about LMS work that the server read but VTOP does not confirm', async () => {
+    const cookie = await workspace(), token = await device(cookie);
+    await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
+    const read = {...repository.getAllEvents()[0]!, via: undefined};
+    const timetable = {semesterId: 'CH20262705', registrations: [{courseCode: 'TEST2002', classId: 'CH002', faculty: 'NILA SAMPLE'}]};
+    repository.setTimetable(read.ownerUserId, timetable);
+    vi.spyOn(VtopConnector.prototype, 'getVerifiedTimetable').mockReturnValue(timetable);
+    repository.saveEvent({...read, semesterVerification: 'unverified', personalCalendarVerified: false, reviewReason: 'not_in_timetable',
+      portalCourse: {key: 'lms.vit.ac.in/7', title: 'TEST1001 Synthetic', teachers: ['Someone Else']}});
+    expect(await waiting(cookie)).toMatchObject([{reason: 'not_in_timetable', teachers: ['Someone Else']}]);
+  });
+  it('clears a sign-in warning when an upload has no items', async () => {
+    const cookie = await workspace(), token = await device(cookie);
+    await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
+    const owner = repository.getAllEvents()[0]!.ownerUserId;
+    repository.setPortalReconnect(owner, 'lms', true);
+    expect((await call('/api/v1/companion/ingest', lms({events: []}), {Authorization: 'Bearer ' + token})).status).toBe(200);
+    expect(repository.portalReconnectPending(owner, 'lms')).toBe(false);
   });
   it('keeps every workspace separate', async () => {
     const mine = await workspace(), other = await workspace();
     await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + await device(mine)});
-    expect(await events(mine)).toHaveLength(1);
-    expect(await events(other)).toHaveLength(0);
+    expect(await waiting(mine)).toHaveLength(1);
+    expect(await waiting(other)).toHaveLength(0);
   });
   it('never lets an upload choose its owner, provenance, hash or verification time', () => {
     const [event] = toCanonicalEvents(readUpload(lms({ownerUserId: '21BCE0001'}, {ownerUserId: '21BCE0001', id: 'x', provenance: 'student_created', materialHash: 'x', lastVerifiedAt: '2099-01-01', origin: 'vtop'})), 'ws_mine', '2026-12-30T00:00:00.000Z');
@@ -119,7 +141,45 @@ describe('CATlas Connect pairing and intake', () => {
     vi.spyOn(vtopAuth, 'authenticateVtop').mockResolvedValue({success: true, authorizedID: 'A', studentId: '24TST0001', cookies: 'JSESSIONID=x', csrf: 'c'});
     const response = await call('/api/v1/login', {sessionId: 'attempt', username: '24TST0001', password: 'p', captchaStr: 'C', deferSync: true}, {Cookie: cookie + '; catalyst_login=attempt'});
     expect((await response.clone().json()).user).toMatchObject({workspace: true, portalId: '24TST0001'});
-    expect(await events(cookieOf(response))).toHaveLength(1);
+    expect(await waiting(cookieOf(response))).toHaveLength(1);
+  });
+  it('keeps the newer timetable from the extension when a sync did not read VTOP', async () => {
+    const cookie = await workspace(), token = await device(cookie);
+    await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
+    const owner = repository.getAllEvents()[0]!.ownerUserId!;
+    const older = {semesterId: 'CH20262701', registrations: [{courseCode: 'TEST1001', classId: 'CH001', faculty: 'IRIS EXAMPLE'}]};
+    const newer = {semesterId: 'CH20262705', registrations: [{courseCode: 'TEST2002', classId: 'CH002', faculty: 'NILA SAMPLE'}]};
+    repository.setTimetable(owner, newer);
+    vi.spyOn(VtopConnector.prototype, 'getVerifiedTimetable').mockReturnValue(older);
+    vi.spyOn(LmsConnector.prototype, 'getSession').mockReturnValue({source: 'lms', cookies: 'synthetic', createdAt: new Date().toISOString()});
+    const read = vi.spyOn(LmsConnector.prototype, 'sync').mockResolvedValue({success: true, normalizedEvents: [], isPartial: false} as never);
+    expect((await call('/api/v1/sync', {source: 'lms'}, {Cookie: cookie})).status).toBe(200);
+    expect(read.mock.calls[0]![0].timetable).toEqual(newer);
+    expect(repository.learningState(owner).timetable).toEqual(newer);
+  });
+  it('shows confirmed LMS work on a device whose own session did not read it', async () => {
+    const cookie = await workspace();
+    await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + await device(cookie)});
+    const read = {...repository.getAllEvents()[0]!, via: undefined};
+    repository.setTimetable(read.ownerUserId!, {semesterId: 'CH20262705', registrations: [{courseCode: 'TEST1001', classId: 'CH001', faculty: 'IRIS EXAMPLE'}]});
+    repository.saveEvent({...read, semesterVerification: 'verified', semesterId: 'CH20262705', classId: 'CH001', reviewReason: undefined,
+      portalCourse: {key: 'lms.vit.ac.in/7', title: 'TEST1001 Synthetic', teachers: ['Iris Example']}});
+    // This device has read LMS itself before, but its own list does not hold this item.
+    const report = new LmsConnector().getStatusReport();
+    vi.spyOn(LmsConnector.prototype, 'getStatusReport').mockReturnValue({...report, semesterId: 'CH20262705', lastSuccessfulSyncAt: new Date().toISOString()});
+    const state = await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json();
+    expect(state.events).toMatchObject([{title: 'Digital Assignment 1'}]);
+  });
+  it('tells the site which workspace a browser is linked to, without naming the student', async () => {
+    const mine = await workspace(), other = await workspace();
+    const {code} = await (await call('/api/v1/companion/pairing', {kind: 'extension'}, {Cookie: mine})).json();
+    const claimed = await (await call('/api/v1/companion/claim', {code, label: 'Chrome'})).json();
+    const state = async (cookie: string) => (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json();
+    const [me, them] = [await state(mine), await state(other)];
+    expect(claimed.workspace).toMatch(/^[0-9a-f]{24}$/);
+    expect(me.workspaceTag).toBe(claimed.workspace);
+    expect(them.workspaceTag).not.toBe(claimed.workspace);
+    expect(claimed.workspace).not.toContain(me.user.studentId);
   });
   it('explains what to do when a workspace has nothing to sync from here', async () => {
     const response = await call('/api/v1/sync', {source: 'all'}, {Cookie: await workspace()});
@@ -191,8 +251,8 @@ describe.each(['memory', 'postgres'] as const)('companion store: %s', kind => {
     vi.spyOn(persistence, 'sharedStorage').mockReturnValue(shared);
     const cookie = await workspace(), token = await device(cookie);
     expect((await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token})).status).toBe(200);
-    expect(await events(cookie)).toHaveLength(1);
+    expect(await waiting(cookie)).toHaveLength(1);
     const {code} = await (await call('/api/v1/companion/pairing', {kind: 'phone'}, {Cookie: cookie})).json();
-    expect(await events(cookieOf(await call('/api/v1/companion/link', {code})))).toHaveLength(1);
+    expect(await waiting(cookieOf(await call('/api/v1/companion/link', {code})))).toHaveLength(1);
   });
 });

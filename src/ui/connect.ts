@@ -3,15 +3,27 @@ import {useCallback, useEffect, useState} from 'react';
 /** The page's side of the CATlas Connect extension (extension/src/bridge.ts). */
 export type ConnectSource = 'vtop' | 'lms' | 'vitol';
 export interface ConnectPortal {state: 'synced' | 'partial' | 'signed_out' | 'failed' | 'reading'; at: number; syncedAt?: number; count?: number; message?: string}
-export interface ConnectStatus {linked: boolean; portals: Partial<Record<ConnectSource, ConnectPortal>>}
+export interface ConnectStatus {linked: boolean; /** The workspace that this browser's extension is linked to. */ workspace?: string; vault?: 'empty' | 'open' | 'locked'; portals: Partial<Record<ConnectSource, ConnectPortal>>}
 
 export const connectInstalled = () => Boolean(document.documentElement.dataset.catlasConnect);
 const post = (message: object) => window.postMessage({to: 'catlas-connect', ...message}, window.location.origin);
 export const requestConnectSync = () => post({type: 'sync'});
 
+let workspace: string | undefined;
+/** Tells this page whose workspace is open, so an extension that belongs to someone else counts as not linked. */
+export function setConnectWorkspace(tag?: string) {
+  if (tag === workspace) return;
+  workspace = tag;
+  if (connectInstalled()) post({type: 'status'});
+}
+
 export function listenToConnect(listener: (message: {type: string; status?: ConnectStatus; result?: {success: boolean; message?: string}}) => void) {
   const receive = (event: MessageEvent) => {
-    if (event.source === window && event.origin === window.location.origin && event.data?.from === 'catlas-connect') listener(event.data);
+    if (event.source === window && event.origin === window.location.origin && event.data?.from === 'catlas-connect') {
+      const {status} = event.data as {status?: ConnectStatus};
+      const theirs = status?.workspace && workspace && status.workspace !== workspace;
+      listener(theirs ? {...event.data, status: {linked: false, portals: {}}} : event.data);
+    }
   };
   window.addEventListener('message', receive);
   return () => window.removeEventListener('message', receive);

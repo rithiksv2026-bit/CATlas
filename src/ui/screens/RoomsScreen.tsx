@@ -1,7 +1,8 @@
-import React, {useState} from 'react';
+import React, {useId, useState} from 'react';
 import classroomBuddy from '../assets/classroom-buddy.jpg';
-import {ArrowRight, Link2, Plus, Users} from 'lucide-react';
+import {Link2, Plus} from 'lucide-react';
 import {useApp} from '../context/AppContext.js';
+import {Go} from '../components/Go.js';
 import {Modal} from '../components/Modal.js';
 import {Button} from '../components/Button.js';
 
@@ -10,6 +11,9 @@ export function RoomsScreen() {
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
   const creating = dialog === 'create';
+  const nameId = useId();
+  const codeId = useId();
+  const inviteId = useId();
 
   async function submit(event: React.FormEvent<HTMLFormElement>, type: 'create' | 'join') {
     event.preventDefault();
@@ -36,28 +40,59 @@ export function RoomsScreen() {
     }
   }
 
-  return <div className="classroom-page">
-    <header className="classroom-hero">
-      <div className="classroom-hero-main">
-        <span className="classroom-hero-icon"><Users size={26} aria-hidden="true"/></span>
-        <div><h1>Classrooms</h1><p className="classroom-hero-meta">Shared deadlines and reminders</p></div>
+  return <div className="page">
+    <header className="page-head">
+      <div>
+        <h1>Classrooms</h1>
+        <p>Shared deadlines and reminders.</p>
+      </div>
+      <div className="actions">
+        <Button type="button" disabled={isOffline} onClick={() => setDialog('create')}
+          leftIcon={<Plus size={16} aria-hidden="true"/>}>Create group</Button>
+        <Button type="button" variant="outline" disabled={isOffline} onClick={() => setDialog('join')}
+          leftIcon={<Link2 size={16} aria-hidden="true"/>}>Join group</Button>
       </div>
     </header>
-    <div className="classroom-entry-actions">
-      <Button type="button" className="classroom-primary" disabled={isOffline} onClick={() => setDialog('create')}
-        leftIcon={<Plus size={18} aria-hidden="true"/>}>Create group</Button>
-      <Button type="button" variant="outline" disabled={isOffline} onClick={() => setDialog('join')}
-        leftIcon={<Link2 size={18} aria-hidden="true"/>}>Join group</Button>
-    </div>
-    <section className="workspace-panel classroom-tips" aria-labelledby="classroom-tips-title">
+
+    <section className="section" aria-labelledby="rooms-list-title">
+      <h2 id="rooms-list-title">Your class groups</h2>
+      {classroomsLoading && (
+        <div className="grid gap-2.5" aria-busy="true">
+          <p className="sr-only" role="status">Loading classrooms…</p>
+          <div className="skeleton h-12" aria-hidden="true"/>
+          <div className="skeleton h-12" aria-hidden="true"/>
+        </div>
+      )}
+      {!classroomsLoading && !rooms.length && (
+        <div className="empty">
+          <p>Create a group or join with an invite.</p>
+        </div>
+      )}
+      {rooms.length > 0 && <ul className="rows">
+        {rooms.map(room => (
+          <li key={room.id} className="row" style={{gridTemplateColumns: 'minmax(0, 1fr) auto'}}>
+            <div>
+              <Go className="row-title" to="room-detail" params={{roomId: room.id}}>{room.name}</Go>
+              <p className="row-sub">
+                {room.memberCount} {room.memberCount === 1 ? 'member' : 'members'}{room.courseCode ? `, ${room.courseCode}` : ''}
+              </p>
+            </div>
+            <div className="row-side">
+              <Go className="link small" to="room-detail" params={{roomId: room.id}}>Open</Go>
+            </div>
+          </li>
+        ))}
+      </ul>}
+    </section>
+
+    <section className="panel tips-layout" aria-labelledby="tips-title">
       <div className="classroom-tips-portrait">
-        <img src={classroomBuddy} alt="Happy golden retriever smiling at you" className="object-cover" width={590} height={428} decoding="async"/>
+        <img src={classroomBuddy} alt="Happy golden retriever smiling at you" width={590} height={428} decoding="async"/>
       </div>
       <div className="classroom-tips-copy">
-        <p className="workspace-kicker">Your study buddy</p>
-        <h2 id="classroom-tips-title">Classroom tips</h2>
-        <p className="classroom-tips-intro">Fetch deadlines together so your squad never misses a due date.</p>
-        <ol className="classroom-tips-steps">
+        <h2 id="tips-title">Classroom tips</h2>
+        <p className="muted">Fetch deadlines together so your squad never misses a due date.</p>
+        <ol className="steps">
           <li><strong>Create or join.</strong> Make a class group or use an invite link or code.</li>
           <li><strong>Invite your classmates.</strong> Open the group and tap Share invite.</li>
           <li><strong>Plan together.</strong> Leaders and helpers publish reminders; members can suggest them.</li>
@@ -65,33 +100,23 @@ export function RoomsScreen() {
         </ol>
       </div>
     </section>
-    <section className="workspace-panel">
-      <div className="classroom-panel-heading"><Users size={20} aria-hidden="true"/><h2>Your class groups</h2></div>
-      {classroomsLoading && (
-        <div className="space-y-2.5" aria-busy="true">
-          <p className="sr-only" role="status">Loading classrooms…</p>
-          <div className="catlas-skeleton h-14 rounded-xl" aria-hidden="true" />
-          <div className="catlas-skeleton h-14 rounded-xl" aria-hidden="true" />
-        </div>
-      )}
-      {!classroomsLoading && !rooms.length && <p className="workspace-note">Create a group or join with an invite.</p>}
-      {rooms.length > 0 && <ul className="classroom-list">
-        {rooms.map(room => <li key={room.id}><button type="button" className="classroom-group-link"
-          onClick={() => navigateTo('room-detail', {roomId: room.id})}>
-          <span className="classroom-group-icon"><Users size={18} aria-hidden="true"/></span>
-          <span><strong>{room.name}</strong><span>{room.memberCount} {room.memberCount === 1 ? 'member' : 'members'}{room.courseCode ? ' · ' + room.courseCode : ''}</span></span>
-          <ArrowRight size={17} aria-hidden="true"/>
-        </button></li>)}
-      </ul>}
-    </section>
-    <Modal isOpen={dialog !== null} onClose={() => { if (!busy) setDialog(null); }} closeDisabled={busy} title={creating ? 'Create a class group' : 'Join a class group'}
-      className="classroom-entry-dialog" mobileSheet>
-      {dialog && <form key={dialog} className="grid gap-3" onSubmit={event => void submit(event, dialog)}>
+
+    <Modal isOpen={dialog !== null} onClose={() => { if (!busy) setDialog(null); }} closeDisabled={busy} title={creating ? 'Create a class group' : 'Join a class group'}>
+      {dialog && <form key={dialog} className="grid gap-4" onSubmit={event => void submit(event, dialog)}>
         {creating ? <>
-          <label className="planner-field">Class group name<input name="name" required maxLength={80}/></label>
-          <label className="planner-field">Course code (optional)<input name="courseCode" maxLength={20}/></label>
-        </> : <label className="planner-field">Invite link or code<input name="invite" required maxLength={400}/></label>}
-        <Button type="submit" className="classroom-primary" isLoading={busy}>{creating ? 'Create group' : 'Join group'}</Button>
+          <div className="field">
+            <label htmlFor={nameId}>Class group name</label>
+            <input id={nameId} className="input" name="name" required maxLength={80}/>
+          </div>
+          <div className="field">
+            <label htmlFor={codeId}>Course code (optional)</label>
+            <input id={codeId} className="input" name="courseCode" maxLength={20}/>
+          </div>
+        </> : <div className="field">
+          <label htmlFor={inviteId}>Invite link or code</label>
+          <input id={inviteId} className="input" name="invite" required maxLength={400}/>
+        </div>}
+        <Button type="submit" className="justify-self-start" isLoading={busy}>{creating ? 'Create group' : 'Join group'}</Button>
       </form>}
     </Modal>
   </div>;

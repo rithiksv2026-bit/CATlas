@@ -24,7 +24,7 @@ export default defineConfig({
       },
       generateBundle(_options, bundle) {
         const files = ['/index.html', '/manifest.webmanifest',
-          '/icons/catlas.svg', '/icons/catlas-atlas.svg', '/catlas-intro.html', '/catlas-intro.js',
+          '/icons/catlas.svg', '/icons/catlas-atlas.svg',
           ...[32,180,192,512].flatMap(size => [`/icons/catlas-${size}.png`, `/icons/catalystcc-${size}.png`, `/icons/catlas-atlas-${size}.png`]),
           ...Object.keys(bundle).filter(file => /\.(js|css|jpg|webp)$/.test(file) || /-latin-wght-[^/]*\.woff2$/.test(file)).sort().map(file => '/' + file)];
         const worker = readFileSync(path.join(__dirname, 'scripts', 'offline-worker.js'), 'utf8');
@@ -50,6 +50,8 @@ export default defineConfig({
   build: {
     outDir: 'public/dist',
     emptyOutDir: true,
+    // The page's security policy blocks fonts that are embedded in the stylesheet.
+    assetsInlineLimit: 0,
   },
   server: {
     host: '127.0.0.1',

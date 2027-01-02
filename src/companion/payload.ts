@@ -1,5 +1,6 @@
 import {MOODLE_HOSTS} from '../connectors/moodle/hosts.js';
-import type {AcademicCalendarEntry, CanonicalEvent, EventKind} from '../domain/types.js';
+import type {AcademicCalendarEntry, CanonicalEvent, EventKind, PortalCourse, ReviewReason} from '../domain/types.js';
+import {MATERIAL_TYPES} from '../connectors/moodle/materialTypes.js';
 import {computeMaterialHash} from '../domain/crypto.js';
 import type {AcademicSource, CompanionCalendar, CompanionEvent, CompanionUpload} from './types.js';
 
@@ -16,7 +17,7 @@ const hosts: Record<AcademicSource, readonly string[]> = {
   lms: [MOODLE_HOSTS.lms],
   vitol: [MOODLE_HOSTS.vitol, MOODLE_HOSTS.vitolcc1, MOODLE_HOSTS.vitolcc2],
 };
-const kinds: Record<AcademicSource, readonly EventKind[]> = {vtop: ['cat', 'fat', 'exam'], lms: ['da'], vitol: ['quiz']};
+const kinds: Record<AcademicSource, readonly EventKind[]> = {vtop: ['cat', 'fat', 'exam'], lms: ['da', 'material'], vitol: ['quiz']};
 
 const SEMESTER = /^CH\d{8,12}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -30,12 +31,15 @@ const record = (value: unknown, field: string): Raw =>
 const list = (value: unknown, field: string, max: number): unknown[] =>
   Array.isArray(value) && value.length <= max ? value : bad(field);
 
+/** Control and bidirectional override characters can disguise text on screen. */
+export const cleanText = (value: string) =>
+  value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+
 function text(row: Raw, field: string, max: number, pattern?: RegExp): string | undefined {
   const value = row[field];
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value !== 'string' || value.length > max) return bad(field);
-  // Control and bidirectional override characters can disguise text on screen.
-  const clean = value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = cleanText(value);
   if (pattern && !pattern.test(clean)) return bad(field);
   return clean || undefined;
 }
@@ -54,16 +58,27 @@ function instant(row: Raw, field: string) {
   const time = Date.parse(value);
   return Number.isFinite(time) ? new Date(time).toISOString() : bad(field);
 }
-function activityUrl(row: Raw, host: string, source: AcademicSource) {
+function activityUrl(row: Raw, host: string, source: AcademicSource, kind: EventKind) {
   const value = text(row, 'submissionUrl', 300);
   if (!value) return undefined;
   if (source === 'vtop') return bad('submissionUrl');
   let url: URL;
   try { url = new URL(value); } catch { return bad('submissionUrl'); }
   const id = url.searchParams.get('id') ?? '';
-  const path = `/mod/${source === 'lms' ? 'assign' : 'quiz'}/view.php`;
-  if (url.origin !== `https://${host}` || url.username || url.password || url.pathname !== path || !/^[1-9]\d{0,11}$/.test(id)) return bad('submissionUrl');
+  const types: readonly string[] = kind === 'material' ? MATERIAL_TYPES : [source === 'lms' ? 'assign' : 'quiz'];
+  const path = url.pathname;
+  if (url.origin !== `https://${host}` || url.username || url.password || !types.some(type => path === `/mod/${type}/view.php`) || !/^[1-9]\d{0,11}$/.test(id)) return bad('submissionUrl');
   return `${url.origin}${path}?id=${id}`;
+}
+
+const REASONS: readonly unknown[] = ['no_timetable', 'not_in_timetable', 'teacher_missing', 'teacher_differs', 'unchecked'] satisfies ReviewReason[];
+function readPortalCourse(value: unknown, host: string): PortalCourse | undefined {
+  if (value === undefined || value === null) return undefined;
+  const row = record(value, 'portalCourse');
+  const key = required(row, 'key', 60);
+  if (!key.startsWith(host + '/') || !/^[1-9]\d{0,11}$/.test(key.slice(host.length + 1))) bad('portalCourse key');
+  const teachers = list(row.teachers, 'teachers', 10).map(name => required({name}, 'name', 200));
+  return {key, title: required(row, 'title', 300), teachers};
 }
 
 function readEvent(value: unknown, source: AcademicSource, host: string): CompanionEvent {
@@ -82,9 +97,14 @@ function readEvent(value: unknown, source: AcademicSource, host: string): Compan
     courseTitle: text(row, 'courseTitle', 300),
     faculty: text(row, 'faculty', 200),
     slot: text(row, 'slot', 60),
-    submissionUrl: activityUrl(row, host, source),
+    submissionUrl: activityUrl(row, host, source, kind),
     semesterId: text(row, 'semesterId', 16, SEMESTER),
     semesterVerification: row.semesterVerification === 'verified' ? 'verified' : source === 'vtop' ? undefined : 'unverified',
+    ...(source === 'vtop' ? {} : {
+      portalCourse: readPortalCourse(row.portalCourse, host),
+      matchedBy: row.matchedBy === 'term' ? 'term' as const : row.matchedBy === 'teacher' ? 'teacher' as const : undefined,
+      reviewReason: REASONS.includes(row.reviewReason) ? row.reviewReason as ReviewReason : undefined,
+    }),
     examSession: text(row, 'examSession', 60),
     startsOn: safeDay(row, 'startsOn'), calendarDate: safeDay(row, 'calendarDate'),
     startsAt: text(row, 'startsAt', 5, TIME), endsAt: text(row, 'endsAt', 5, TIME), reportingAt: text(row, 'reportingAt', 5, TIME),

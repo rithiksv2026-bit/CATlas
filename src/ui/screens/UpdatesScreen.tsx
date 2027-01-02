@@ -1,27 +1,30 @@
 import React, { useState } from 'react';
+import { CheckCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext.js';
-import { 
-  CheckCheck, 
-  AlertTriangle, 
-  Armchair, 
-  Filter, 
-  ShieldCheck,
-  Info
-} from 'lucide-react';
 import { Button } from '../components/Button.js';
+import { Go } from '../components/Go.js';
 import { DiffViewer } from '../components/DiffViewer.js';
 import { formatIstDateTime, safeHref } from '../format.js';
 
-type NotificationFilter = 'all' | 'rescheduled' | 'seating' | 'deadline' | 'system';
+type NotificationFilter = 'all' | 'uploads' | 'rescheduled' | 'seating' | 'deadline' | 'system';
+
+const FILTERS: ReadonlyArray<[NotificationFilter, string]> = [
+  ['all', 'All types'],
+  ['uploads', 'Uploads'],
+  ['rescheduled', 'Rescheduled'],
+  ['seating', 'Seating'],
+  ['deadline', 'Deadlines'],
+  ['system', 'System'],
+];
 
 export const UpdatesScreen: React.FC = () => {
-  const { 
-    notifications, 
-    changes, 
+  const {
+    notifications,
+    changes,
     events,
-    markNotificationRead, 
-    markAllNotificationsRead, 
-    navigateTo 
+    materials = [],
+    markNotificationRead,
+    markAllNotificationsRead,
   } = useApp();
   const [activeFilter, setActiveFilter] = useState<NotificationFilter>('all');
   const [showHistory, setShowHistory] = useState(false);
@@ -32,34 +35,27 @@ export const UpdatesScreen: React.FC = () => {
   const filteredNotifications = notifications.filter((notif) => {
     if (notif.isRead !== showHistory) return false;
     if (activeFilter === 'all') return true;
+    if (activeFilter === 'uploads') return notif.notificationType === 'new_event' && materials.some(item => item.id === notif.eventId);
     if (activeFilter === 'rescheduled') return notif.notificationType === 'schedule_changed' || notif.notificationType === 'event_cancelled';
     if (activeFilter === 'seating') return notif.notificationType === 'seating_allotted';
-    if (activeFilter === 'deadline') return ['deadline_moved','new_event','planner_due','planner_rescheduled'].includes(notif.notificationType);
+    if (activeFilter === 'deadline') return ['deadline_moved', 'new_event', 'planner_due', 'planner_rescheduled'].includes(notif.notificationType);
     if (activeFilter === 'system') return notif.notificationType === 'source_health_alert';
     return true;
   });
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--line)]">
+    <div className="page" style={{maxWidth: 820, marginInline: 0}}>
+      <header className="page-head">
         <div>
-          <div className="flex items-center gap-2">
-            <h1
-              className="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--ink)]"
-              style={{ fontFamily: 'var(--display)' }}
-            >
-              Updates
-            </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1>Notifications</h1>
             {unreadCount > 0 && (
-              <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30">
-                {unreadCount} Unread
+              <span className="tag" data-tone="warn">
+                {unreadCount} unread
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-[var(--ink-3)] mt-0.5">
-            Academic changes and calendar alerts
-          </p>
+          <p>Academic changes and calendar alerts.</p>
         </div>
 
         {!showHistory && unreadCount > 0 && (
@@ -67,101 +63,42 @@ export const UpdatesScreen: React.FC = () => {
             size="sm"
             variant="outline"
             isLoading={markingAll}
-            onClick={async()=>{
+            onClick={async () => {
               setMarkingAll(true);
-              try {await markAllNotificationsRead();} finally {setMarkingAll(false);}
+              try { await markAllNotificationsRead(); } finally { setMarkingAll(false); }
             }}
-            leftIcon={<CheckCheck className="w-3.5 h-3.5 text-[var(--ok)]" aria-hidden="true" />}
+            leftIcon={<CheckCheck size={15} aria-hidden="true" />}
           >
-            Mark All Read
+            Mark all read
           </Button>
         )}
-      </div>
+      </header>
 
-      <div className="calendar-view-switch" role="group" aria-label="Updates view">
-        <button type="button" aria-pressed={!showHistory} onClick={() => setShowHistory(false)}>Inbox</button>
-        <button type="button" aria-pressed={showHistory} onClick={() => setShowHistory(true)}>History</button>
-      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="segmented" role="group" aria-label="Notifications view">
+          <button type="button" aria-pressed={!showHistory} onClick={() => setShowHistory(false)}>Inbox</button>
+          <button type="button" aria-pressed={showHistory} onClick={() => setShowHistory(true)}>History</button>
+        </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Filter updates by type">
-        <span className="text-[var(--ink-3)] font-semibold flex items-center gap-1 mr-1">
-          <Filter className="w-3.5 h-3.5" aria-hidden="true" />
-          Filter:
-        </span>
-        <button
-          type="button"
-          aria-pressed={activeFilter === 'all'}
-          onClick={() => setActiveFilter('all')}
-          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
-            activeFilter === 'all'
-              ? 'bg-[var(--ink)] text-[var(--surface)] border-[var(--ink)]'
-              : 'bg-[var(--surface)] text-[var(--ink-2)] border-[var(--line)] hover:border-[var(--brand)]'
-          }`}
-        >
-          All types
-        </button>
-        <button
-          type="button"
-          aria-pressed={activeFilter === 'rescheduled'}
-          onClick={() => setActiveFilter('rescheduled')}
-          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
-            activeFilter === 'rescheduled'
-              ? 'bg-[var(--warn)] text-[var(--surface)] border-[var(--warn)]'
-              : 'bg-[var(--surface)] text-[var(--warn)] border-[var(--line)] hover:border-[var(--warn)]'
-          }`}
-        >
-          Rescheduled
-        </button>
-        <button
-          type="button"
-          aria-pressed={activeFilter === 'seating'}
-          onClick={() => setActiveFilter('seating')}
-          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
-            activeFilter === 'seating'
-              ? 'bg-[var(--brand)] text-[var(--surface)] border-[var(--brand)]'
-              : 'bg-[var(--surface)] text-[var(--brand)] border-[var(--line)] hover:border-[var(--brand)]'
-          }`}
-        >
-          Seating Allotments
-        </button>
-        <button
-          type="button"
-          aria-pressed={activeFilter === 'deadline'}
-          onClick={() => setActiveFilter('deadline')}
-          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
-            activeFilter === 'deadline'
-              ? 'bg-[var(--ok)] text-[var(--surface)] border-[var(--ok)]'
-              : 'bg-[var(--surface)] text-[var(--ok)] border-[var(--line)] hover:border-[var(--ok)]'
-          }`}
-        >
-          Deadlines & Room
-        </button>
-        <button
-          type="button"
-          aria-pressed={activeFilter === 'system'}
-          onClick={() => setActiveFilter('system')}
-          className={`catlas-filter-pill px-3 py-1 rounded-full font-semibold border transition-colors cursor-pointer ${
-            activeFilter === 'system'
-              ? 'bg-[var(--bad)] text-[var(--surface)] border-[var(--bad)]'
-              : 'bg-[var(--surface)] text-[var(--bad)] border-[var(--line)] hover:border-[var(--bad)]'
-          }`}
-        >
-          System
-        </button>
-      </div>
-
-      {/* Changes Timeline Section if changes exist */}
-      {showHistory && changes.length > 0 && (
-        <div className="space-y-3 pb-2">
-          <div className="flex items-center justify-between">
-            <h2
-              className="text-base font-bold text-[var(--ink)] tracking-tight"
-              style={{ fontFamily: 'var(--display)' }}
+        <div className="filters" role="group" aria-label="Filter notifications by type">
+          {FILTERS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={activeFilter === id}
+              onClick={() => setActiveFilter(id)}
             >
-              Schedule changes
-            </h2>
-            <span className="text-xs font-mono text-[var(--ink-3)]">
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {showHistory && changes.length > 0 && (
+        <section className="section" aria-labelledby="schedule-changes-heading">
+          <div className="section-head">
+            <h2 id="schedule-changes-heading">Schedule changes</h2>
+            <span className="faint num">
               {changes.length} change{changes.length === 1 ? '' : 's'}
             </span>
           </div>
@@ -169,166 +106,136 @@ export const UpdatesScreen: React.FC = () => {
           <ol className="changes">
             {changes.map((c, i) => (
               <li key={`${c.eventId}-${c.fieldName}-${c.detectedAt ?? i}`} className="change">
-                <div className="change-top">
-                  <strong>{events.find((e) => e.id === c.eventId)?.title || 'Academic Record Update'}</strong>
-                  <time>
-                    {formatIstDateTime(c.detectedAt)}
-                  </time>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <strong className="font-semibold">{events.find((e) => e.id === c.eventId)?.title || 'Academic Record Update'}</strong>
+                  <time className="faint">{formatIstDateTime(c.detectedAt)}</time>
                 </div>
-                <span className="diff-pill">{c.fieldName}</span>
-                <div className="diff font-mono tabular-nums">
-                  <span className="old-val">{c.oldValue || 'none'}</span>
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className="w-4 h-4 text-[var(--ink-3)] shrink-0"
-                  >
-                    <path d="M5 12h14M13 6l6 6-6 6" />
-                  </svg>
-                  <span className="new-val">{c.newValue || 'none'}</span>
+                <div className="flex flex-wrap items-baseline gap-2 small">
+                  <span className="tag">{c.fieldName}</span>
+                  <del className="change-old">{c.oldValue || 'none'}</del>
+                  <span className="sr-only">changed to</span>
+                  <ins className="change-new no-underline">{c.newValue || 'none'}</ins>
                 </div>
               </li>
             ))}
           </ol>
-        </div>
+        </section>
       )}
 
-      {/* Notifications List */}
       {filteredNotifications.length === 0 ? (
-        <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-12 text-center space-y-3 shadow-[var(--shadow)]">
-          <div className="w-12 h-12 rounded-full bg-[var(--ok-soft)] border border-[var(--ok)]/30 flex items-center justify-center text-[var(--ok)] mx-auto">
-            <ShieldCheck className="w-6 h-6" aria-hidden="true" />
-          </div>
-          <h3
-            className="text-base font-bold text-[var(--ink)]"
-            style={{ fontFamily: 'var(--display)' }}
-          >
-            {activeFilter !== 'all' ? 'No updates match this filter' : showHistory ? 'No read updates yet' : 'You’re all caught up'}
+        <div className="empty">
+          <h3>
+            {activeFilter !== 'all'
+              ? 'No notifications match this filter'
+              : showHistory
+              ? 'No read notifications yet'
+              : 'You’re all caught up'}
           </h3>
-          {activeFilter === 'all' && <p className="text-xs text-[var(--ink-3)] max-w-sm mx-auto">
-            {showHistory ? 'Updates you mark as read will appear here.' : 'New updates will appear in your inbox.'}
-          </p>}
+          {activeFilter === 'all' && (
+            <p>
+              {showHistory
+                ? 'Notifications you mark as read will appear here.'
+                : 'New notifications will appear in your inbox.'}
+            </p>
+          )}
         </div>
       ) : (
-        <div className="space-y-4">
+        <ul className="rows">
           {filteredNotifications.map((notif) => {
             const isUnread = !notif.isRead;
             const isReschedule = notif.notificationType === 'schedule_changed';
             const isCancelled = notif.notificationType === 'event_cancelled';
             const isSeating = notif.notificationType === 'seating_allotted';
-            const linkedEvent = events.find(event=>event.id===notif.eventId);
-            const portalLink = linkedEvent?.origin === 'lms' || linkedEvent?.origin === 'vitol'
+            const linkedEvent = [...events, ...materials].find(event => event.id === notif.eventId);
+            const isUpload = linkedEvent?.kind === 'material';
+            const portalLink = isUpload ? undefined : linkedEvent?.origin === 'lms' || linkedEvent?.origin === 'vitol'
               ? linkedEvent.submissionUrl : undefined;
             const isPlanner = notif.notificationType === 'planner_due' || notif.notificationType === 'planner_rescheduled';
-            const relatedChanges = isReschedule ? changes.filter(change=>change.eventId===notif.eventId) : [];
+            const relatedChanges = isReschedule ? changes.filter(change => change.eventId === notif.eventId) : [];
 
-            const cardTypeClass = isCancelled
-              ? 'cancelled'
+            const tagTone = isCancelled ? 'bad' : isReschedule ? 'warn' : isSeating || isUpload ? 'info' : undefined;
+            const tagLabel = isCancelled
+              ? 'Cancelled'
               : isReschedule
-              ? 'rescheduled'
-              : '';
+              ? (linkedEvent?.origin === 'vtop' ? 'Exam rescheduled' : 'Schedule updated')
+              : isSeating
+              ? 'Seating allotted'
+              : isUpload
+              ? 'New upload'
+              : isPlanner
+              ? 'Calendar alert'
+              : 'Academic update';
+
+            const dest = linkedEvent?.origin === 'vtop'
+              ? {to: 'exam-detail' as const, params: {eventId: linkedEvent.id}, label: 'Exam details'}
+              : isUpload
+              ? {to: 'course-detail' as const, params: {courseCode: linkedEvent!.courseCode}, label: 'Open course material'}
+              : linkedEvent?.origin === 'lms'
+              ? {to: 'assignments' as const, label: 'Assignments'}
+              : linkedEvent?.origin === 'vitol'
+              ? {to: 'quizzes' as const, label: 'Quizzes'}
+              : {to: 'calendar' as const, label: 'Open Calendar'};
 
             return (
-              <article
-                key={notif.id}
-                className={`notif-card transition-all ${cardTypeClass} ${
-                  isUnread
-                    ? 'ring-1 ring-[var(--warn)]/40 bg-[var(--surface)]'
-                    : 'bg-[var(--surface)] opacity-95'
-                }`}
-              >
-                <div className="notif-header">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {isReschedule && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30 font-mono">
-                        <AlertTriangle className="w-3 h-3 text-[var(--warn)]" aria-hidden="true" />
-                        {linkedEvent?.origin === 'vtop' ? 'EXAM RESCHEDULED' : 'SCHEDULE UPDATED'}
-                      </span>
-                    )}
-                    {isCancelled && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--bad-soft)] text-[var(--bad)] border border-[var(--bad)]/30 font-mono">
-                        CANCELLED
-                      </span>
-                    )}
-                    {isSeating && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--brand)]/30 font-mono">
-                        <Armchair className="w-3 h-3 text-[var(--brand)]" aria-hidden="true" />
-                        SEATING ALLOTTED
-                      </span>
-                    )}
-                    {!isReschedule && !isCancelled && !isSeating && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--surface-2)] text-[var(--ink-2)] border border-[var(--line)] font-mono">
-                        <Info className="w-3 h-3" aria-hidden="true" />
-                        {isPlanner ? 'CALENDAR ALERT' : 'ACADEMIC UPDATE'}
-                      </span>
-                    )}
-
-                    {isUnread && (
-                      <span className="w-2 h-2 rounded-full bg-[var(--warn)] animate-pulse" aria-hidden="true" />
-                    )}
+              <li key={notif.id} className="row" style={{gridTemplateColumns: 'minmax(0, 1fr)'}}>
+                <article className="grid gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="tag" data-tone={tagTone}>{tagLabel}</span>
+                      {isUnread && <span className="tag" data-tone="info">Unread</span>}
+                    </div>
+                    <time className="faint" dateTime={notif.createdAt}>
+                      {formatIstDateTime(notif.createdAt)}
+                    </time>
                   </div>
 
-                  <time className="notif-time" dateTime={notif.createdAt}>
-                    {formatIstDateTime(notif.createdAt)}
-                  </time>
-                </div>
+                  <h3 className="row-title">{notif.title}</h3>
+                  <p className="muted prose">{notif.body}</p>
 
-                <h3
-                  className="notif-title text-sm sm:text-base text-[var(--ink)] tracking-tight mb-1"
-                  style={{ fontFamily: 'var(--display)' }}
-                >
-                  {notif.title}
-                </h3>
-                <p className="notif-body mb-3">
-                  {notif.body}
-                </p>
-
-                {/* Inline Diff Viewer for Rescheduled Exams */}
-                {relatedChanges.length > 0 && (
-                  <div className="mb-3">
-                    <DiffViewer
-                      changes={relatedChanges.map((c) => ({
-                        fieldName: c.fieldName,
-                        previousValue: c.oldValue || '',
-                        newValue: c.newValue || '',
-                      }))}
-                    />
-                  </div>
-                )}
-
-                <div className="notif-foot flex flex-wrap items-center gap-2">
-                  {isUnread && <Button size="sm" variant="outline" onClick={()=>markNotificationRead(notif.id)}>Mark read</Button>}
-                  {safeHref(portalLink) ? (
-                    <a href={safeHref(portalLink)} target="_blank" rel="noopener noreferrer" className="workspace-text-link"
-                      onClick={() => { if (isUnread) void markNotificationRead(notif.id); }}>
-                      {linkedEvent?.origin === 'lms' ? 'Open assignment' : 'Open quiz'}
-                    </a>
-                  ) : (linkedEvent || isPlanner) && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        if (isUnread) markNotificationRead(notif.id);
-                        if (linkedEvent?.origin==='vtop') navigateTo('exam-detail',{eventId:linkedEvent.id});
-                        else if (linkedEvent?.origin==='lms') navigateTo('assignments');
-                        else if (linkedEvent?.origin==='vitol') navigateTo('quizzes');
-                        else navigateTo('calendar');
-                      }}
-                      className="text-xs text-[var(--brand)] h-auto p-0"
-                    >
-                      {linkedEvent?.origin==='vtop' ? 'Exam details' : linkedEvent?.origin==='lms' ? 'Assignments' : linkedEvent?.origin==='vitol' ? 'Quizzes' : 'Open Calendar'}
-                    </Button>
+                  {relatedChanges.length > 0 && (
+                    <div className="mt-1">
+                      <DiffViewer
+                        changes={relatedChanges.map((c) => ({
+                          fieldName: c.fieldName,
+                          previousValue: c.oldValue || '',
+                          newValue: c.newValue || '',
+                        }))}
+                      />
+                    </div>
                   )}
-                </div>
-              </article>
+
+                  <div className="actions mt-1">
+                    {isUnread && (
+                      <Button size="sm" variant="outline" onClick={() => markNotificationRead(notif.id)}>
+                        Mark read
+                      </Button>
+                    )}
+                    {safeHref(portalLink) ? (
+                      <a
+                        href={safeHref(portalLink)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="link small"
+                        onClick={() => { if (isUnread) void markNotificationRead(notif.id); }}
+                      >
+                        {linkedEvent?.origin === 'lms' ? 'Open assignment' : 'Open quiz'}
+                      </a>
+                    ) : (linkedEvent || isPlanner) && (
+                      <Go
+                        className="link small"
+                        to={dest.to}
+                        params={'params' in dest ? dest.params : undefined}
+                        onClick={() => { if (isUnread) void markNotificationRead(notif.id); }}
+                      >
+                        {dest.label}
+                      </Go>
+                    )}
+                  </div>
+                </article>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import {readMoodle} from './read.js';
+import {fillSignIn} from './fill.js';
 import {send, sourceOf, type PortalContext} from './messages.js';
 
 let running = false;
@@ -12,7 +13,7 @@ async function run() {
     if (!context.run) return;
     const started = () => send({type: 'progress', source, state: 'reading'});
     const result = await readMoodle(source, location.hostname, document.documentElement.outerHTML, context.timetable, started);
-    if (result.state === 'read') await send({type: 'upload', source, upload: result.upload, timetable: result.timetable});
+    if (result.state === 'read') await send({type: 'upload', source, account: result.account, upload: result.upload, timetable: result.timetable});
     // Files, embeds and pop-ups carry no identity. Only a requested sync should mention that.
     else if (result.state !== 'unknown_page') await send({type: 'progress', source, state: result.state, message: 'message' in result ? result.message : undefined});
     else if (context.forced) await send({type: 'progress', source, state: 'failed', message: 'Open your dashboard on this portal, then sync again.'});
@@ -21,7 +22,8 @@ async function run() {
   } finally { running = false; }
 }
 
+const start = () => run().then(() => fillSignIn(source)).catch(() => {});
 chrome.runtime.onMessage.addListener((message, sender) => {
-  if (sender.id === chrome.runtime.id && message?.type === 'run') void run();
+  if (sender.id === chrome.runtime.id && message?.type === 'run') void start();
 });
-void run();
+void start();

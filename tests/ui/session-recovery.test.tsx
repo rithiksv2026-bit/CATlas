@@ -98,7 +98,7 @@ describe('Work in progress survives a VTOP sign-in attempt',()=>{
 
 describe('Background work after signing in again',()=>{
   it('keeps refreshing class groups for the same account',async()=>{
-    window.history.replaceState(null,'','/calendar?skipIntro=true');
+    window.history.replaceState(null,'','/calendar');
     let classrooms = 0;
     vi.stubGlobal('fetch',vi.fn(async(path:string)=>{
       if (path==='/api/classrooms') {classrooms++;return Response.json({rooms:[],personalEvents:[]});}

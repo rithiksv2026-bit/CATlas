@@ -23,13 +23,15 @@ import type { CanonicalEvent } from './domain/types.js';
 import { send } from '@vercel/queue';
 import { pushKeys, queueExamPushSweep, queueExamPushTest, scheduleExamPush, validExamSubscription, validPushEndpoint } from './engine/examPush.js';
 import {validPushPreferences} from './domain/pushPreferences.js';
-import type {ConnectorErrorCode} from './connectors/types.js';
+import type {ConnectorErrorCode, VerifiedTimetable} from './connectors/types.js';
 import {failedSource, sourceResult, summarizeSources} from './connectors/syncResult.js';
 import type {AcademicSource, SourceSyncResults} from './connectors/syncResult.js';
 import {readPageRoute} from './pageRoute.js';
 import {MemoryCompanionStore} from './companion/store.js';
-import {COOKIELESS_PATHS, ingestBody, registerCompanionRoutes} from './companion/routes.js';
+import {COOKIELESS_PATHS, ingestBody, registerCompanionRoutes, workspaceTag} from './companion/routes.js';
 import type {CompanionSourceState} from './companion/types.js';
+import {settlePortalWork} from './domain/courseLearning.js';
+import {registerLearningRoutes} from './learning/routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -280,10 +282,30 @@ function moodleStatus(report: ReturnType<LmsConnector['getStatusReport']>, semes
   return {...checked, status: checked.lastErrorMessage ? checked.status : report.isConfigured ? 'connected' : 'unconfigured', matchedCourses: undefined, itemsDetected: 0};
 }
 
-function visibleEvents(session: AppSession, data = repository) {
+/** The newest VTOP timetable from any connection. Older saved accounts only have it in the extension's upload or the session. */
+function currentTimetable(data: AcademicEventRepository, owner: string, session?: AppSession): VerifiedTimetable | undefined {
+  const {vtop} = data.companionState(owner);
+  return data.learningState(owner).timetable ?? (vtop?.semesterId && vtop.registrations?.length
+    ? {semesterId:vtop.semesterId, registrations:vtop.registrations, semesterLabel:vtop.semesters?.find(item=>item.id===vtop.semesterId)?.label}
+    : session && getConnectors(session).vtop.getVerifiedTimetable());
+}
+/** Only right after VTOP was read. A session keeps its last timetable, and the extension may have read a newer one since. */
+function rememberTimetable(data: AcademicEventRepository, session: AppSession) {
+  const timetable = getConnectors(session).vtop.getVerifiedTimetable();
+  if (timetable) data.setTimetable(session.user.studentId, timetable);
+}
+
+/** What the main screens show, and what waits for the student because VTOP does not confirm its course and teacher. */
+function studentWork(session: AppSession, data = repository) {
+  const owner = session.user.studentId;
+  return settlePortalWork(savedWork(session,data), data.learningState(owner).rules, currentTimetable(data,owner,session));
+}
+const visibleEvents = (session: AppSession, data = repository) => studentWork(session,data).shown;
+
+function savedWork(session: AppSession, data: AcademicEventRepository) {
   const connectors = getConnectors(session);
-  const semester = connectors.vtop.getStatusReport().semesterId;
-  const companion = data.companionState(session.user.studentId);
+  const sessionSemester = connectors.vtop.getStatusReport().semesterId;
+  const semester = currentTimetable(data,session.user.studentId,session)?.semesterId ?? sessionSemester;
   return data.getAllEvents(session.user.studentId).filter(event => {
     if (!isVisibleOfficialExam(event)) return false;
     // Preserve last verified records during outages. Explicitly linked older semesters stay filtered.
@@ -294,21 +316,21 @@ function visibleEvents(session: AppSession, data = repository) {
       if (source.isAssessmentBlocked(event.sourceEventId)) return false;
       if (event.via==='companion') {
         // Read from this student's own signed-in calendar. Only a known older semester is hidden.
-        const current=companion.vtop?.semesterId ?? semester;
-        return !event.semesterId || !current || event.semesterId===current;
+        return !event.semesterId || !semester || event.semesterId===semester;
       }
       // A personal portal record may be genuine even if the VTOP mapping is unknown.
       // Never promote arbitrary old saved rows or a known previous-semester account.
       if (event.semesterVerification === 'unverified' && !event.semesterId) {
         if (semester && report.semesterId && report.semesterId!==semester) return false;
         if (event.origin==='vitol' && semester && session.vitolSessionSemester && session.vitolSessionSemester!==semester) return false;
-        return event.personalCalendarVerified===true || (!semester && !report.semesterId && !connectors.vtop.getVerifiedTimetable());
+        // Work that names its portal course is never shown by itself: settlePortalWork matches it to VTOP or asks the student.
+        return event.personalCalendarVerified===true || !!event.portalCourse || (!sessionSemester && !report.semesterId && !connectors.vtop.getVerifiedTimetable());
       }
-      if (!semester && !report.lastSuccessfulSyncAt) return true;
+      if (!sessionSemester && !report.lastSuccessfulSyncAt) return true;
       const verifiedSemester=semester || report.semesterId;
       if(!verifiedSemester || event.semesterId!==verifiedSemester) return false;
-      const timetable=connectors.vtop.getVerifiedTimetable();
-      if(timetable && !event.classId.split(' / ').every(classId=>timetable.registrations.some(row=>row.classId===classId && row.courseCode===event.courseCode && row.faculty===event.faculty))) return false;
+      // Another device may have verified this. settlePortalWork checks its course and teacher against VTOP.
+      if(event.portalCourse) return true;
       // Only display assessments which this source actually verified. Preserve the
       // verified set on partial/error syncs; never expose arbitrary saved records.
       if(source.hasVerifiedAssignment(event.sourceEventId,verifiedSemester)) return true;
@@ -523,13 +545,16 @@ app.get(['/api/workspace','/api/v1/workspace'], handleAsync(async (req: Request,
   const expiresAt = await maybeRenewSession(res, session, saved?.expiresAt);
   if (!expiresAt) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
   const data = saved?.repository ?? repository;
-  const events = visibleEvents(session,data);
+  const {shown:events, review} = studentWork(session,data);
   const visibleIds = new Set(events.map(event=>event.id));
+  const {rules, plans} = data.learningState(session.user.studentId);
   const statusReports = personalSourceStatus(session,data,events);
   res.json({
     user:{...session.user,vtopConnected:statusReports.vtop.isConfigured},
+    workspaceTag:workspaceTag(session.user.studentId),
     expiresAt,
     events,
+    review, courseRules:rules, studyPlans:plans, timetable:currentTimetable(data,session.user.studentId,session) ?? null,
     ...academicCalendar(session,data),
     statusReports, health:personalHealth(session,data,statusReports),
     changes:data.getAllFieldChanges().filter(change=>visibleIds.has(change.eventId)),
@@ -563,7 +588,7 @@ app.get('/api/v1/semesters', handleAsync(async (req,res) => {
 }));
 app.get('/api/v1/timetable', handleAsync(async (req,res) => {
   const session=await requireSession(req,res); if(!session)return;
-  const timetable=getConnectors(session).vtop.getVerifiedTimetable();
+  const timetable=currentTimetable(await studentRepository(session),session.user.studentId,session);
   if(!timetable)return res.status(409).json({success:false,error:'TIMETABLE_VERIFICATION_REQUIRED',
     message:'Sync your authenticated VTOP timetable before importing assessments.'});
   return res.json({success:true,...timetable});
@@ -572,7 +597,7 @@ for(const [route,source] of [['exams','vtop'],['assignments','lms'],['quizzes','
   app.get(`/api/v1/${route}`, handleAsync(async(req,res)=>{
     const session=await requireSession(req,res); if(!session)return;
     const data=await studentRepository(session);
-    const events=visibleEvents(session,data).filter(event=>event.origin===source);
+    const events=visibleEvents(session,data).filter(event=>event.origin===source && event.kind!=='material');
     const report=personalSourceStatus(session,data)[source];
     return res.json({success:true,source,count:events.length,events,
       semesterId:report.semesterId ?? null, sourceStatus:report.status,
@@ -818,6 +843,7 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
     const result = await performSync(session,'all',undefined,()=>appSessions.get(token)===session,
       (source,events,partial)=>{detector.processBatch(source,events,partial,false);});
     if (!result || appSessions.get(token)!==session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+    if (result.timetableRead) rememberTimetable(repository,session);
     const events = visibleEvents(session);
     const statusReports = personalSourceStatus(session,repository,events);
     const syncSuccess = Object.keys(result.failures).length===0;
@@ -827,8 +853,10 @@ app.post(['/api/sources/vtop/login','/api/v1/login'], handleAsync(async (req: Re
   }
 
   // Exam-fetch failure is not login failure, and login success is not sync success.
+  const rowsBefore=connector.timetableRows;
   const syncResult=await connector.sync({studentId,deadlineAt:Date.now()+40_000});
   if (appSessions.get(token) !== session) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+  if (connector.timetableRows!==rowsBefore) rememberTimetable(repository,session);
   if (syncResult.errorClassification !== 'AUTH_EXPIRED') {
     const vtopSession = connector.getSession();
     if (vtopSession) {
@@ -884,27 +912,42 @@ async function startSession(req: Request, res: Response, user: AppUser) {
   return true;
 }
 
+async function mutateStudent<T>(owner: string, edit: (data: AcademicEventRepository) => T) {
+  const store = sharedStorage();
+  return store ? store.mutateRepository(owner, edit) : edit(repository);
+}
+
 registerCompanionRoutes(app, {
   store: companionStore, handleAsync, requireSession, loadSession, startSession,
-  readState: async owner => (await (sharedStorage()?.getRepository(owner) ?? repository)).companionState(owner),
-  mutate: async (owner, edit) => {
-    const store = sharedStorage();
-    return store ? store.mutateRepository(owner, edit) : edit(repository);
+  readState: async owner => {
+    const data = await (sharedStorage()?.getRepository(owner) ?? repository);
+    return {vtop:data.companionState(owner).vtop, timetable:currentTimetable(data,owner)};
   },
-  importEvents: (data, source, events, partial) => {
-    const owner = events[0]?.ownerUserId;
+  mutate: mutateStudent,
+  importEvents: (data, owner, source, events, partial) => {
     const outcome = new ChangeDetector(data, new NotificationGenerator(data)).processBatch(source, events, partial, false);
-    if (owner) {
-      const uploaded = new Set(events.map(event => event.sourceEventId));
-      data.addAcademicPushVisibility(owner, data.getAllEvents(owner).filter(event => uploaded.has(event.sourceEventId)));
-      data.setPortalReconnect(owner, source, false);
-    }
+    const uploaded = new Set(events.map(event => event.sourceEventId));
+    const saved = data.getAllEvents(owner);
+    const shown = settlePortalWork(saved, data.learningState(owner).rules, currentTimetable(data,owner)).shown;
+    const shownIds = new Set(shown.map(event => event.id));
+    data.changeAcademicPushVisibility(owner, shown.filter(event => event.via==='companion' || uploaded.has(event.sourceEventId)).map(event => event.id),
+      new Set(saved.filter(event => !shownIds.has(event.id)).map(event => event.id)));
+    data.setPortalReconnect(owner, source, false);
     return {added:outcome.itemsAdded, updated:outcome.itemsUpdated};
   },
-  afterImport: async owner => {
-    const store = sharedStorage();
-    if (store) await scheduleExamPush(store, owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));
-  },
+  afterImport: scheduleReminders,
+});
+
+async function scheduleReminders(owner: string) {
+  const store = sharedStorage();
+  if (store) await scheduleExamPush(store, owner).catch(()=>console.warn('Academic notifications will retry scheduling in the daily sweep.'));
+}
+
+registerLearningRoutes(app, {
+  handleAsync, requireSession, mutate: mutateStudent, afterChange: scheduleReminders,
+  review: (session, data) => studentWork(session, data).review,
+  timetable: (session, data) => currentTimetable(data, session.user.studentId, session),
+  refreshReminders: (session, data) => data.setAcademicPushVisibility(session.user.studentId, visibleEvents(session, data)),
 });
 
 const queueTopic = 'catalyst-sync';
@@ -955,7 +998,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
   const credentialCache: {page?: Promise<string>; deadlineAt: number} = {deadlineAt};
   const failures: Record<string, string> = {};
   const results: SourceSyncResults = {};
-  let successes = 0;
+  let successes = 0, timetableRead = false;
   for (const key of requestedSources(source)) {
     if (!await stillAuthorized()) return;
     // A private workspace may use only some portals. A portal that was never connected is not a failed one.
@@ -996,11 +1039,13 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         if (portal === 'vitol') session.vitolSessionSemester = connectors.vtop.getVerifiedTimetable()?.semesterId;
       };
       if (key !== 'vtop' && !current) await connectFromVtop(key);
-      const timetable = key === 'vtop' || (key === 'vitol' && session.vitolSessionSemester &&
-        session.vitolSessionSemester !== connectors.vtop.getVerifiedTimetable()?.semesterId)
-        ? undefined : connectors.vtop.getVerifiedTimetable();
+      // VTOP may have been read by the extension or the phone bookmark instead of this server.
+      const known: VerifiedTimetable | undefined = key === 'vtop' ? undefined : (timetableRead && connectors.vtop.getVerifiedTimetable())
+        || currentTimetable(await studentRepository(session), session.user.studentId, session);
+      const timetable = key === 'vitol' && session.vitolSessionSemester && session.vitolSessionSemester !== known?.semesterId ? undefined : known;
 
       const options = {studentId:session.user.studentId,semesterId,timetable,deadlineAt};
+      const rowsBefore = connectors.vtop.timetableRows;
       let result = key === 'vtop'
         ? await connectors.vtop.sync({...options,deadlineAt:Math.min(deadlineAt,Date.now()+65_000)})
         : await connectors[key].sync(options);
@@ -1010,6 +1055,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
         result = await connectors[key].sync({...options,timetable:renewedTimetable});
       }
       if (!await stillAuthorized()) return;
+      if (key === 'vtop') timetableRead = connectors.vtop.timetableRows !== rowsBefore;
       results[key] = sourceResult(result);
       if (key === 'vtop' && result.errorClassification !== 'AUTH_EXPIRED') {
         const vtopSession = connectors.vtop.getSession();
@@ -1034,7 +1080,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       failures[key] = code;
     }
   }
-  return {successes,failures,results};
+  return {successes,failures,results,timetableRead};
 }
 
 export async function runQueuedSync(payload: unknown) {
@@ -1102,6 +1148,7 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
   const finished = await store.finishJob(job,status,message,{
     revision:saved.revision,session:saveSession(session),results:result.results,
     edit:data=>{
+      if (result.timetableRead) rememberTimetable(data,session);
       const changeDetector = new ChangeDetector(data,new NotificationGenerator(data));
       for (const item of accepted) changeDetector.processBatch(item.source,item.events,item.partial,false);
       data.setAcademicPushVisibility(job.owner,visibleEvents(session,data));
@@ -1148,6 +1195,7 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   const result = await performSync(session,source,semesterId,()=>appSessions.get(session.token)===session,
     (key,events,partial)=>{outcomes[key] = detector.processBatch(key,events,partial,false);});
   if (!result) return res.status(401).json({success:false,error:'AUTH_REQUIRED'});
+  if (result.timetableRead) rememberTimetable(repository,session);
   const {failures} = result;
   return res.status(Object.keys(failures).length && !result.successes ? 502 : 200).json({
     success: Object.keys(failures).length === 0,
@@ -1457,6 +1505,8 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
   const password=req.body?.password, username=portalUsername(session,req.body?.username);
   if(!username || typeof password!=='string'||!password.length||password.length>512)
     return res.status(400).json({success:false,message:'Enter your LMS username and password.'});
+  // The caller syncs right after this, so no separate LMS sync is started.
+  const signInOnly=req.body?.sync===false ? {success:true,message:'LMS sign-in verified.'} : undefined;
   if(!await portalAttemptAllowed('lms',username))return res.set('Retry-After','600').status(429).json(portalAttemptLimited);
   delete req.body.password;
   const store=sharedStorage();
@@ -1471,6 +1521,7 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
   if(store){
     if(await store.activeJob(session.user.studentId) || !await store.updateSession(sessionKey(session.token),session.revision!,saveSession(session)))
       return res.status(409).json({success:false,message:'Your workspace changed. Open Sources and try again.'});
+    if(signInOnly) return res.json(signInOnly);
     const job=await store.reserveJob(session.user.studentId,sessionKey(session.token),'lms').catch(()=>undefined);
     const enq=job ? await enqueue(job) : undefined;
     const queued=!!enq?.queued;
@@ -1490,6 +1541,7 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
       events,
     });
   }
+  if(signInOnly) return res.json(signInOnly);
   const result=await performSync(
     session,
     'lms',

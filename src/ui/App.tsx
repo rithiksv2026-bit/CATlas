@@ -1,9 +1,11 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {AlertTriangle,Bell,BookOpen,Building2,CalendarDays,CheckCircle2,CircleHelp,ClipboardList,Download,GraduationCap,Info,LayoutDashboard,LogOut,Moon,MoreHorizontal,Settings,Sun,Users,WifiOff,X} from 'lucide-react';
+import {Bell,CalendarDays,CircleHelp,ClipboardList,Download,House,Library,ListChecks,LogOut,Menu,Moon,Plug,Settings,Sun,Users,X} from 'lucide-react';
 import {useApp} from './context/AppContext.js';
 import {LandingScreen} from './screens/LandingScreen.js';
-import {DashboardScreen,ExamsScreen} from './screens/DashboardScreen.js';
-import {PortalWork} from './screens/PortalWork.js';
+import {DashboardScreen} from './screens/DashboardScreen.js';
+import {ExamsScreen} from './screens/ExamsScreen.js';
+import {CoursesScreen,CourseDetailScreen} from './screens/CoursesScreen.js';
+import {DeadlinesScreen} from './screens/DeadlinesScreen.js';
 import {CalendarScreen} from './screens/CalendarScreen.js';
 import {ExamDetailScreen} from './screens/ExamDetailScreen.js';
 import {UpdatesScreen} from './screens/UpdatesScreen.js';
@@ -15,40 +17,36 @@ import {InviteModal} from './screens/InviteModal.js';
 import {SettingsScreen} from './screens/SettingsScreen.js';
 import {HelpScreen} from './screens/HelpScreen.js';
 import {AppTutorial,TUTORIAL_KEY,tutorialSteps} from './components/AppTutorial.js';
-import {IntroOverlay,INTRO_SEEN_KEY} from './components/IntroOverlay.js';
 import {VtopConnectModal} from './components/VtopConnectModal.js';
 import {Button} from './components/Button.js';
+import {Go} from './components/Go.js';
 import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
 import {SyncButton} from './components/SyncButton.js';
+import {ArrivalAnnouncement} from './components/Arrivals.js';
 import {UpdateNotice} from './components/UpdateNotice.js';
 import {officialVtopUrl} from './vtop.js';
 import {formatRelativeAge} from './format.js';
 import {LinkPhoneModal} from './components/LinkPhoneModal.js';
 import type {ScreenId} from './types.js';
 
-const academic=[
-  {id:'dashboard',label:'Home',icon:LayoutDashboard},
+type NavItem={id:ScreenId;label:string;icon:typeof House};
+const main:NavItem[]=[
+  {id:'dashboard',label:'Home',icon:House},
+  {id:'courses',label:'Courses',icon:Library},
   {id:'exams',label:'Exams',icon:ClipboardList},
+  {id:'deadlines',label:'Deadlines',icon:ListChecks},
   {id:'calendar',label:'Calendar',icon:CalendarDays},
   {id:'rooms',label:'Classrooms',icon:Users},
-  {id:'assignments',label:'Assignments',icon:BookOpen},
-  {id:'quizzes',label:'Quizzes',icon:GraduationCap},
-] as const;
-const tools=[
+];
+const tools:NavItem[]=[
   {id:'updates',label:'Notifications',icon:Bell},
-  {id:'sources',label:'Sources',icon:Building2},
+  {id:'sources',label:'Sources',icon:Plug},
   {id:'settings',label:'Settings',icon:Settings},
-] as const;
-const offlinePages: ScreenId[] = ['dashboard','exams','exam-detail','calendar','assignments','quizzes'];
+];
+const phoneTabs:ScreenId[]=['dashboard','exams','deadlines','courses'];
+const offlinePages:ScreenId[]=['dashboard','courses','course-detail','exams','exam-detail','calendar','deadlines','assignments','quizzes'];
 
 export function App() {
-  const [showIntro,setShowIntro]=useState(()=>{
-    const query=new URLSearchParams(window.location.search);
-    if (query.get('skipIntro')==='true') return false;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
-    // The welcome plays once per device. After that, opening CATlas goes straight to the schedule.
-    try { return !localStorage.getItem(INTRO_SEEN_KEY); } catch { return false; }
-  });
   const [linkCode,setLinkCode]=useState<string|null>(()=>/^#link=([A-Za-z0-9-]{10,14})$/.exec(window.location.hash)?.[1] ?? null);
   useEffect(()=>{
     // Take a scanned code out of the address bar and history as soon as it has been read.
@@ -64,11 +62,10 @@ export function App() {
     setLoginTarget(syncAll?'all':'vtop');
   },[]);
   const openLogin=useCallback(()=>openSyncLogin(true),[openSyncLogin]);
-  const closeIntro=useCallback(()=>setShowIntro(false),[]);
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const toast=useRef<HTMLDivElement>(null);
   const toastTimer=useRef<number|undefined>(undefined);
-  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
+  const {activeScreen,selectedRoomId,navigateTo,isAuthenticated,isOffline,offlineSavedAt,isLoading,currentUser,sourceReports,logout,theme,toggleTheme,notifications,review=[],feedbackMessage,clearFeedback,refreshData,syncInProgress,syncJob,captchaPromptCount=0}=useApp();
   const lastCaptchaPrompt=useRef(captchaPromptCount);
   useEffect(()=>{
     if (captchaPromptCount>lastCaptchaPrompt.current) {
@@ -111,6 +108,7 @@ export function App() {
     const response=await fetch('/api/v1/workspaces',{method:'POST'}).catch(()=>null);
     if (response?.ok) await refreshData();
     navigateTo(response?.ok ? 'sources' : 'landing');
+    return !!response?.ok;
   },[navigateTo,refreshData]);
   const installButton=appInstall.installed ? null : (
     <Button type="button" variant="outline" onClick={() => void appInstall.install()} leftIcon={<Download size={16} aria-hidden="true"/>}>
@@ -125,8 +123,8 @@ export function App() {
     (vtop?.isConfigured ?? currentUser?.vtopConnected)===false));
   const isLanding=!isHelp && page!=='not-found' && page!=='calendar' && !isAuthenticated;
   const showWorkspace=isAuthenticated && !isLanding;
-  const active:ScreenId=page==='exam-detail'?'exams':
-    page==='room-detail' || page==='new-deadline' || page==='invite'?'rooms':page;
+  const active:ScreenId=page==='exam-detail'?'exams':page==='course-detail'?'courses':page==='assignments' || page==='quizzes'?'deadlines':
+    page==='room-detail' || page==='new-deadline' || page==='invite'?'rooms':page==='onboarding'?'help':page;
   const unread=notifications.filter(item=>!item.isRead).length;
   const closeTutorial=useCallback(()=>{
     try { localStorage.setItem(TUTORIAL_KEY,'1'); } catch {}
@@ -146,40 +144,32 @@ export function App() {
   const activeTutorial=showWorkspace && tutorialStep!==null ? tutorialSteps[tutorialStep] : undefined;
 
   const renderScreen=()=>{
-    if (page==='not-found') return <section className="workspace-panel">
-      <h1>Page not found</h1>
-      <a className="workspace-text-link justify-self-start" href="/">Go to home</a>
-    </section>;
+    if (page==='not-found') return <div className="page"><h1>Page not found</h1><a className="link justify-self-start" href="/">Go to home</a></div>;
     if (isHelp) return <HelpScreen onStartTutorial={isAuthenticated && !vtopNeedsSignIn ? startTutorial : undefined}/>;
-    if (isOffline && (!isAuthenticated || !offlinePages.includes(page))) return <section className="workspace-panel">
-      <h1>{isAuthenticated ? 'This page needs a connection' : 'No saved schedule on this device'}</h1>
-      <p className="workspace-note">{isAuthenticated
-        ? 'Your saved schedule is still available in Calendar.'
-        : 'Connect to the internet, sign in, and sync to view your schedule offline.'}</p>
+    if (isOffline && (!isAuthenticated || !offlinePages.includes(page))) return <div className="page">
+      <div><h1>{isAuthenticated ? 'This page needs a connection' : 'No saved schedule on this device'}</h1>
+        <p className="lead-sub">{isAuthenticated ? 'Your saved schedule is still available.' : 'Connect to the internet, sign in, and sync to view your schedule offline.'}</p></div>
       <Button className="justify-self-start" onClick={()=>isAuthenticated ? navigateTo('calendar') : void refreshData()}>
         {isAuthenticated ? 'Open saved calendar' : 'Check connection'}
       </Button>
-    </section>;
-    if (page==='calendar' && !isAuthenticated) return <section className="workspace-panel">
+    </div>;
+    if (page==='calendar' && !isAuthenticated) return <div className="page">
       {isLoading && !showLogin ? <p role="status">Checking your sign-in…</p> : <>
         <h1>Sign in to view your calendar</h1>
         <Button className="justify-self-start" onClick={openLogin}>Sign in with VTOP</Button>
       </>}
-    </section>;
-    if (isLanding && isLoading && !showLogin) return (
-      <section className="workspace-panel" role="status" aria-busy="true">
-        <span className="sr-only">Loading CATlas…</span>
-        <div className="catlas-skeleton h-6 w-40 rounded-lg" aria-hidden="true" />
-        <div className="catlas-skeleton h-24 w-full rounded-xl" aria-hidden="true" />
-      </section>
-    );
+    </div>;
+    if (isLanding && isLoading && !showLogin) return <Loading/>;
     if (isLanding) return <LandingScreen onOpenLogin={openLogin} onStart={startWorkspace} onLinkCode={()=>setLinkCode('')} installButton={installButton}/>;
     switch (page) {
       case 'exams': return <ExamsScreen onOpenVtop={openLogin}/>;
       case 'calendar': return <CalendarScreen onReconnectVtop={openLogin}/>;
       case 'exam-detail': return <ExamDetailScreen/>;
-      case 'assignments': return <PortalWork source="lms"/>;
-      case 'quizzes': return <PortalWork source="vitol"/>;
+      case 'courses': return <CoursesScreen onOpenVtop={openLogin}/>;
+      case 'course-detail': return <CourseDetailScreen/>;
+      case 'deadlines': return <DeadlinesScreen/>;
+      case 'assignments': return <DeadlinesScreen source="lms"/>;
+      case 'quizzes': return <DeadlinesScreen source="vitol"/>;
       case 'updates': return <UpdatesScreen/>;
       case 'sources': return <SourcesScreen onOpenVtop={openSyncLogin}/>;
       case 'rooms': return <RoomsScreen/>;
@@ -191,44 +181,19 @@ export function App() {
     }
   };
 
-  const navLink=({id,label,icon:Icon}:(typeof academic | typeof tools)[number])=><a
-    href={'/'+id} key={id} className="workspace-nav-item" aria-current={active===id?'page':undefined}
-    data-tour-target={id} onClick={event=>{
-      if (event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      setMobileMore(false);
-      if (page!==id || window.location.hash) navigateTo(id);
-    }}>
-    <Icon size={18} aria-hidden="true"/><span>{label}</span>
-    {id==='updates' && unread>0 && <span className="workspace-unread" aria-label={`${unread} unread`}>{unread}</span>}
-  </a>;
+  const badge=(id:ScreenId)=>id==='updates' && unread>0 ? {count:unread,label:`${unread} unread`}
+    : id==='deadlines' && review.length>0 ? {count:review.length,label:`${review.length} to check`} : undefined;
+  const count=(id:ScreenId)=>{ const mark=badge(id); return mark && <span className="count" aria-label={mark.label}>{mark.count}</span>; };
+  const navLink=({id,label,icon:Icon}:NavItem)=><Go to={id} key={id} className="nav-item" aria-current={active===id?'page':undefined} data-tour-target={id} onClick={()=>setMobileMore(false)}>
+    <Icon size={18} aria-hidden="true"/><span>{label}</span>{count(id)}
+  </Go>;
 
-  // If intro is skipped or reduced motion is active before the initial workspace request settles,
-  // hold on a minimal theme-aware shell instead of flashing the workspace shell.
-  if (!showIntro && !startupComplete && isLoading && page!=='not-found' && !isHelp) {
-    return (
-      <div
-        aria-label="Loading CATlas"
-        role="status"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'var(--bg)',
-          display: 'grid',
-          placeItems: 'center',
-          padding: '24px',
-        }}
-      >
-        <div style={{ display: 'grid', justifyItems: 'center', gap: '14px', width: 'min(220px, 100%)' }}>
-          <img src="/icons/catlas-atlas-192.png" width="44" height="44" alt="" style={{ borderRadius: '12px', objectFit: 'cover' }} />
-          <div className="catlas-skeleton" style={{ width: '100%', height: '8px', borderRadius: '999px' }} aria-hidden="true" />
-        </div>
-      </div>
-    );
-  }
-  return <div className="workspace" data-tutorial={activeTutorial?.id}>
-    <a href="#main-content" className="workspace-skip-link">Skip to content</a>
-    {showIntro && page!=='not-found' && <IntroOverlay onComplete={closeIntro}/>}
+  // Hold on a plain shell until the first workspace answer, so that the start page does not flash.
+  if (!startupComplete && isLoading && page!=='not-found' && !isHelp) return <main className="main"><Loading/></main>;
+  const landing=isLanding && !isLoading && !isOffline;
+  const more=[...main,...tools].filter(item=>!phoneTabs.includes(item.id));
+  return <div className="app" data-shell={showWorkspace || undefined} data-landing={landing || undefined} data-tutorial={activeTutorial?.id}>
+    <a href="#main-content" className="skip-link">Skip to content</a>
     <InstallAppInstructions open={appInstall.showInstructions} onClose={appInstall.closeInstructions}/>
     <VtopConnectModal isOpen={showLogin} syncAll={loginTarget==='all'} onClose={()=>setLoginTarget(null)}
       onChallenge={()=>{
@@ -236,95 +201,81 @@ export function App() {
         setLoginTarget(null);
       }}/>
     {linkCode!==null && <LinkPhoneModal open initialCode={linkCode} replacing={isAuthenticated} onClose={()=>setLinkCode(null)} onLinked={async()=>{await refreshData();navigateTo('dashboard');}}/>}
-    {feedbackMessage && <div ref={toast} className="workspace-toast" data-tone={feedbackMessage.type}
+    {feedbackMessage && <div ref={toast} className="toast" data-tone={feedbackMessage.type}
       onMouseLeave={scheduleToastDismiss}
       onBlur={event=>{
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleToastDismiss();
       }}>
-      <span className="catlas-toast-icon" aria-hidden="true">
-        {feedbackMessage.type==='success' ? <CheckCircle2 size={18}/>
-          : feedbackMessage.type==='info' ? <Info size={18}/>
-          : <AlertTriangle size={18}/>}
-      </span>
       <span role={feedbackMessage.type==='error' || feedbackMessage.type==='warning' ? 'alert' : 'status'}>{feedbackMessage.text}</span>
-      <button type="button" className="workspace-icon-button" onClick={clearFeedback} aria-label="Dismiss feedback"><X size={17}/></button>
+      <button type="button" className="icon-btn" onClick={clearFeedback} aria-label="Dismiss feedback"><X size={17} aria-hidden="true"/></button>
     </div>}
-    <header className="workspace-header">
-      <div className="workspace-header-inner">
-        <button type="button" onClick={()=>navigateTo(isAuthenticated?'dashboard':'landing')} className="workspace-brand" aria-label="CATlas">
-          <img src="/icons/catlas-atlas-192.png" width="36" height="36" alt=""/>
-          <span>CATlas</span>
+    <header className="chrome ink">
+      <Go to={isAuthenticated?'dashboard':'landing'} className="brand no-underline" aria-label="CATlas">
+        <img src="/icons/catlas-atlas-192.png" width="28" height="28" alt=""/><span>CATlas</span>
+      </Go>
+      {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
+      {showWorkspace && <nav className="nav" aria-label="Main navigation">{main.map(navLink)}</nav>}
+      {showWorkspace && <nav className="nav" aria-label="Workspace">{tools.map(navLink)}</nav>}
+      <div className="chrome-foot">
+        {showWorkspace && <p>{currentUser?.portalId || (currentUser?.workspace ? 'My workspace' : currentUser?.studentId)}</p>}
+        <button type="button" className="icon-btn" aria-label="Help" title="Help" aria-current={isHelp?'page':undefined} onClick={openHelp}><CircleHelp size={18} aria-hidden="true"/></button>
+        <button type="button" className="icon-btn" onClick={toggleTheme} aria-label="Toggle application theme" title={theme==='dark'?'Light theme':'Dark theme'}>
+          {theme==='dark'?<Sun size={18} aria-hidden="true"/>:<Moon size={18} aria-hidden="true"/>}
         </button>
-        <div className="workspace-header-actions">
-          {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
-          <button type="button" className="workspace-help-button" aria-label="Help" aria-current={page==='help' || page==='onboarding'?'page':undefined}
-            onClick={openHelp}>
-            <CircleHelp size={18} aria-hidden="true"/><span>Help</span>
-          </button>
-          <button type="button" className="workspace-icon-button" onClick={toggleTheme} aria-label="Toggle application theme">
-            {theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}
-          </button>
-          {isAuthenticated && !isOffline && <button type="button" className="workspace-icon-button" onClick={()=>{
-            if (activeTutorial) closeTutorial();
-            setBlockedLoginTarget(null);
-            void logout();
-          }} aria-label="Log out of application"><LogOut size={18}/></button>}
-        </div>
+        {isAuthenticated && !isOffline && <button type="button" className="icon-btn only-wide" onClick={()=>{
+          if (activeTutorial) closeTutorial();
+          setBlockedLoginTarget(null);
+          void logout();
+        }} aria-label="Log out of application" title="Sign out"><LogOut size={18} aria-hidden="true"/></button>}
       </div>
     </header>
-    <div className={showWorkspace?'workspace-layout':'workspace-guest'}>
-      {showWorkspace && <aside className="workspace-sidebar">
-        <nav aria-label="Main navigation">
-          <p className="workspace-kicker">Academics</p>
-          {academic.map(navLink)}
-          <p className="workspace-kicker">Workspace</p>
-          {tools.map(navLink)}
-        </nav>
-      </aside>}
-      <main className={showWorkspace?'workspace-content':'workspace-landing'} id="main-content" tabIndex={-1}>
-        <UpdateNotice busy={showLogin || !!syncJob || syncInProgress || showIntro} hidden={showIntro}/>
-        {blockedLoginTarget && !isOffline && <aside className="workspace-note mb-4" aria-label="VTOP sign-in">
-          <p role="status"><strong>VTOP is asking for reCAPTCHA right now.</strong> That check only works on VTOP's own page, so it can't be completed here. On a laptop, CATlas Connect reads VTOP after you sign in there. LMS and VITOL can be connected without VTOP.</p>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button type="button" size="sm" onClick={()=>{setBlockedLoginTarget(null);if(isAuthenticated)navigateTo('sources');else void startWorkspace();}}>See other ways to connect</Button>
-            <Button type="button" size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Try VTOP again</Button>
-            <a className="workspace-text-link" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
+    <main className="main" id="main-content" tabIndex={-1}>
+      <div className="banners">
+        <UpdateNotice busy={showLogin || !!syncJob || syncInProgress}/>
+        {blockedLoginTarget && !isOffline && <aside className="notice" data-tone="warn" aria-label="VTOP sign-in">
+          <p role="status"><strong>VTOP is asking for reCAPTCHA right now.</strong> That check only works on VTOP's own page. On a laptop, CATlas Connect fills in your saved sign-in there and reads VTOP once you pass the check. LMS and VITOL can be connected without VTOP.</p>
+          <div className="actions">
+            <Button size="sm" onClick={()=>{setBlockedLoginTarget(null);if(isAuthenticated)navigateTo('sources');else void startWorkspace();}}>See other ways to connect</Button>
+            <Button size="sm" variant="outline" onClick={()=>openSyncLogin(blockedLoginTarget==='all')}>Try VTOP again</Button>
+            <a className="btn" data-variant="outline" data-size="sm" href={officialVtopUrl} target="_blank" rel="noopener noreferrer">Open official VTOP</a>
             <Button size="sm" variant="ghost" onClick={()=>setBlockedLoginTarget(null)}>Dismiss</Button>
           </div>
         </aside>}
-        {isAuthenticated && !isOffline && vtopNeedsSignIn && !blockedLoginTarget && <aside className="workspace-reconnect" role="status">
-          <div><strong>{vtop?.status==='auth_required' ? 'VTOP signed you out' : 'VTOP is not connected'}</strong><p>Sign in again to get new exam updates. Your saved exams and coursework are still here.</p></div>
-          <Button size="sm" variant="outline" disabled={syncInProgress || !!syncJob} onClick={openLogin}>Sign in to VTOP</Button>
+        {isAuthenticated && !isOffline && vtopNeedsSignIn && !blockedLoginTarget && <aside className="notice" data-tone="warn" role="status">
+          <p><strong>{vtop?.status==='auth_required' ? 'VTOP signed you out.' : 'VTOP is not connected.'}</strong> Everything saved is still here. Sign in to get new updates.</p>
+          <Button size="sm" disabled={syncInProgress || !!syncJob} onClick={openLogin}>Sign in to VTOP</Button>
         </aside>}
-        {isAuthenticated && isOffline && <div className="workspace-offline">
-          <WifiOff size={20} aria-hidden="true"/>
-          <p role="status"><strong>Viewing saved data</strong><span>{offlineSavedAt ? `Saved ${formatRelativeAge(offlineSavedAt)} · ` : ''}Connect to the internet, then use Sync to get the latest from VIT.</span></p>
-          <button type="button" className="workspace-text-link" onClick={()=>void refreshData()}>Check connection</button>
+        {isAuthenticated && isOffline && <div className="notice">
+          <p role="status"><strong>You are offline.</strong> {offlineSavedAt ? `This was saved ${formatRelativeAge(offlineSavedAt)}.` : 'This is your saved data.'}</p>
+          <button type="button" className="link" onClick={()=>void refreshData()}>Check connection</button>
         </div>}
-        <div key={`${page}:${selectedRoomId ?? ''}`} className="catlas-screen-enter">
-          {renderScreen()}
-        </div>
-        {((page==='settings' && isAuthenticated) || (!isLanding && installButton)) && <footer className="workspace-footer">
-          {(page==='settings' && isAuthenticated) && <span>Created by <strong>RITHIK SV</strong></span>}
-          {(page==='settings' && isAuthenticated) && !isLanding && installButton && <span aria-hidden="true"> · </span>}
-          {!isLanding && installButton}
-        </footer>}
-      </main>
-    </div>
+      </div>
+      <div key={`${page}:${selectedRoomId ?? ''}`}>{renderScreen()}</div>
+      {page==='settings' && isAuthenticated && <footer className="faint mt-12 flex flex-wrap items-center justify-between gap-3">
+        <span>Created by <strong>RITHIK SV</strong></span>{installButton}
+      </footer>}
+    </main>
+    {showWorkspace && !activeTutorial && !showLogin && <ArrivalAnnouncement/>}
     {activeTutorial && tutorialStep!==null &&
       <AppTutorial step={tutorialStep} onStep={setTutorialStep} onClose={closeTutorial} onHelp={openHelp}/>}
-    {showWorkspace && <nav ref={mobileNavRef} className="workspace-mobile workspace-mobile-bar" aria-label="Mobile navigation">
-      {mobileMore && <div className="workspace-mobile-more" role="group" aria-label="More pages">
-        {academic.filter(item=>item.id==='assignments'||item.id==='quizzes').map(navLink)}
-        {tools.map(navLink)}
+    {showWorkspace && <nav ref={mobileNavRef} className="tabbar" aria-label="Mobile navigation">
+      {mobileMore && <div className="more-sheet" role="group" aria-label="More pages">
+        {more.map(navLink)}
+        {!isOffline && <button type="button" className="nav-item" onClick={()=>{setMobileMore(false);void logout();}}><LogOut size={18} aria-hidden="true"/><span>Sign out</span></button>}
       </div>}
-      <div className="workspace-mobile-primary" role="group" aria-label="Academics">
-        {academic.filter(item=>item.id==='dashboard'||item.id==='exams'||item.id==='calendar'||item.id==='rooms').map(navLink)}
-        <button type="button" className="workspace-nav-item" aria-expanded={mobileMore} onClick={()=>setMobileMore(!mobileMore)}>
-          <MoreHorizontal size={18} aria-hidden="true"/><span>More</span>
-          {unread>0 && !mobileMore && <span className="workspace-unread" aria-label={`${unread} unread`}>{unread}</span>}
-        </button>
-      </div>
+      {phoneTabs.map(id=>navLink(main.find(item=>item.id===id)!))}
+      <button type="button" className="nav-item" aria-expanded={mobileMore} aria-current={more.some(item=>item.id===active)?'page':undefined} onClick={()=>setMobileMore(!mobileMore)}>
+        <Menu size={18} aria-hidden="true"/><span>More</span>{!mobileMore && count('updates')}
+      </button>
     </nav>}
+  </div>;
+}
+
+function Loading() {
+  return <div className="page" role="status" aria-busy="true">
+    <span className="sr-only">Loading CATlas…</span>
+    <div className="skeleton h-10 w-2/3" aria-hidden="true"/>
+    <div className="skeleton h-40 w-full" aria-hidden="true"/>
+    <div className="skeleton h-6 w-1/2" aria-hidden="true"/>
   </div>;
 }

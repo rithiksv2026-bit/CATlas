@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { MoodleError } from './moodleError.js';
+import {MATERIAL_TYPES} from './materialTypes.js';
 
 // Treat portal markup as data only. Never run scripts or load subresources.
 function documentOf(html: string) {
@@ -139,6 +140,34 @@ export function moduleSectionTeacher(html: string, moduleId: string) {
     if (!title) return undefined;
     return /^Dr\.?\s+([\p{L}. ]+)/iu.exec(title)?.[1]?.trim() || title;
   } finally {void window.happyDOM.close();}
+}
+
+
+export interface CourseMaterial {moduleId: string; type: typeof MATERIAL_TYPES[number]; title: string; sectionTeacher?: string}
+
+/** What teachers put on a course page for reading: files, folders, links, pages and books. */
+export function courseMaterials(html: string, host: string): CourseMaterial[] {
+  const {window, doc} = documentOf(html);
+  try {
+    if (doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED', 'University session expired.');
+    const found = new Map<string, CourseMaterial>();
+    for (const anchor of doc.querySelectorAll('li[id^="module-"] a[href*="/mod/"]')) {
+      const item = anchor.closest('li[id^="module-"]')!;
+      const moduleId = item.id.slice('module-'.length);
+      let url: URL;
+      try { url = new URL(anchor.getAttribute('href') || '', `https://${host}`); } catch { continue; }
+      const type = MATERIAL_TYPES.find(name => url.pathname === `/mod/${name}/view.php`);
+      if (!type || url.origin !== `https://${host}` || url.searchParams.get('id') !== moduleId || !/^[1-9]\d{0,11}$/.test(moduleId) || found.has(moduleId)) continue;
+      const label = (anchor.querySelector('.instancename') ?? anchor).cloneNode(true) as typeof anchor;
+      // Moodle adds the type again for screen readers.
+      for (const hidden of label.querySelectorAll('.accesshide, .sr-only, .visually-hidden')) hidden.remove();
+      const title = label.textContent.replace(/\s+/g, ' ').trim().slice(0, 300);
+      if (!title) continue;
+      const section = item.closest('li[id^="section-"], section[id^="section-"]')?.querySelector('h3.sectionname, h3.section-title')?.textContent.trim();
+      found.set(moduleId, {moduleId, type, title, sectionTeacher: section ? /^Dr\.?\s+([\p{L}. ]+)/iu.exec(section)?.[1]?.trim() || section : undefined});
+    }
+    return [...found.values()];
+  } finally { void window.happyDOM.close(); }
 }
 
 export interface ActivityDetails {courseId:number;courseName:string;title:string;deadline?:string;opensAt?:string;isCompleted?:boolean;}

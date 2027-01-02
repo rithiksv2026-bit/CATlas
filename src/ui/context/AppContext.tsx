@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import {readPageRoute} from '../../pageRoute.js';
-import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, saveOfflineClassrooms, saveOfflineSchedule} from '../offlineSchedule.js';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {pagePath, readPageRoute, type RouteParams} from '../../pageRoute.js';
+import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, updateOfflineSchedule, saveOfflineSchedule} from '../offlineSchedule.js';
 import {currentExamSubscription} from '../components/ExamPushSettings.js';
 import { 
   AcademicCalendarEntry,
@@ -17,7 +17,11 @@ import {
   AppUser
 } from '../types.js';
 
-import { connectInstalled, listenToConnect, requestConnectSync } from '../connect.js';
+import { reconnectSaved } from '../savedSignIns.js';
+import { connectInstalled, listenToConnect, requestConnectSync, setConnectWorkspace } from '../connect.js';
+import type { VerifiedTimetable } from '../../connectors/types.js';
+import type { CourseRule, ReviewCourse } from '../../domain/courseLearning.js';
+import type { StudyPlan, StudyTask } from '../../domain/studyPlan.js';
 import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../domain/classrooms.js';
 
 type SyncJobView = {id:string; source:string; status:string; message?:string; automatic?:boolean; results?:import('../../connectors/syncResult.js').SourceSyncResults};
@@ -37,21 +41,16 @@ function hasSyncedSource(results?: Record<string, { state?: string }>): boolean 
   );
 }
 
-function needsSyncCaptcha(params: {
-  statusReports?: Record<string, SourceStatusReport | undefined>;
-  failures?: unknown;
-  results?: Record<string, { state?: string; code?: string } | undefined>;
-}): boolean {
-  if (params.statusReports?.vtop?.status === 'auth_required') return true;
-  const failureCodes = Array.isArray(params.failures)
-    ? params.failures
-    : params.failures && typeof params.failures === 'object'
-      ? Object.values(params.failures as Record<string, unknown>)
-      : [];
-  if (failureCodes.some(code => code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED')) return true;
-  return Object.values(params.results ?? {}).some(
-    result => result?.state === 'sign_in_required' || result?.code === 'AUTH_EXPIRED' || result?.code === 'CAPTCHA_REQUIRED'
-  );
+type SyncResults = Record<string, { state?: string; code?: string; dependency?: string } | undefined>;
+/** Names every portal that did not sync. `undefined` when nothing synced and no sign-in explains it. */
+function syncFeedback(results: SyncResults | undefined, synced: boolean, vtopCaptcha: boolean, locked: boolean): {text: string; type: 'success' | 'info' | 'warning'} | undefined {
+  if (vtopCaptcha && !synced) return {text: 'VTOP needs you to sign in again before it can sync.', type: 'info'};
+  const failed = Object.entries(results ?? {}).filter(([, result]) => result?.state && !['synchronized', 'verified_empty', 'partial', 'not_connected'].includes(result.state));
+  const signedOut = failed.filter(([source, result]) => source !== 'vtop' && !result!.dependency && (result!.state === 'sign_in_required' || result!.code === 'AUTH_EXPIRED' || result!.code === 'CAPTCHA_REQUIRED'));
+  const names = (list: typeof failed) => list.map(([source]) => source.toUpperCase()).join(' and ');
+  if (signedOut.length) return {type: 'warning', text: `${synced ? 'Synced, but ' : ''}${names(signedOut)} ${signedOut.length > 1 ? 'need' : 'needs'} you to sign in again.${locked ? ' Enter your PIN in Settings to use your saved sign-ins.' : ''}`};
+  if (!synced) return undefined;
+  return failed.length ? {text: `Synced, except ${names(failed)}. Open Sync for details.`, type: 'warning'} : {text: 'Synced.', type: 'success'};
 }
 
 function vtopRequiresCaptcha(params: {
@@ -68,11 +67,14 @@ function vtopRequiresCaptcha(params: {
   return vtopResult?.state === 'sign_in_required' || vtopResult?.code === 'AUTH_EXPIRED' || vtopResult?.code === 'CAPTCHA_REQUIRED';
 }
 
+export type ThemeChoice = 'system' | 'light' | 'dark';
+
 interface AppContextType {
   activeScreen: ScreenId;
-  navigateTo: (screen: ScreenId, params?: { eventId?: string; roomId?: string }) => void;
+  navigateTo: (screen: ScreenId, params?: RouteParams) => void;
   selectedEventId: string | null;
   selectedRoomId: string | null;
+  selectedCourseCode: string | null;
   
   // User Authentication State
   currentUser: AppUser | null;
@@ -86,13 +88,15 @@ interface AppContextType {
   loginVtop: (params: VtopLoginFields) => Promise<{ success: boolean; syncSuccess?: boolean; message?: string; error?: string; eventCount?: number }>;
   
   // Real API state
+  /** Exams, assignments and quizzes. Course material has no date, so it is kept apart. */
   events: CanonicalEvent[];
+  materials?: CanonicalEvent[];
   academicCalendar: AcademicCalendarEntry[];
   academicCalendarGroups: AcademicCalendarGroup[];
   academicCalendarGroupId: string;
   academicCalendarByGroup: Record<string, AcademicCalendarEntry[]>;
   loadingAcademicGroup: string | null;
-  selectAcademicCalendarGroup: (groupId: string) => Promise<boolean>;
+  selectAcademicCalendarGroup: (groupId: string, quiet?: boolean) => Promise<boolean>;
   health: Record<string, SourceHealth>;
   sourceReports: Record<string, SourceStatusReport>;
   changes: EventFieldChange[];
@@ -109,14 +113,28 @@ interface AppContextType {
   dailySync: DailySyncPreference;
   setDailySync: (enabled:boolean)=>Promise<void>;
   markNotificationRead: (id: string) => void;
-  disconnectSource: (source:'vtop'|'lms'|'vitol')=>Promise<void>;
+  /** Resolves to true once the server has forgotten the connection. */
+  disconnectSource: (source:'vtop'|'lms'|'vitol')=>Promise<boolean>;
   markAllNotificationsRead: () => Promise<void>;
   plannerAlertsEnabled: boolean;
   setPlannerAlerts: (enabled:boolean) => Promise<void>;
   clearFeedback: () => void;
   
+  // Course matching and study lists
+  timetable?: VerifiedTimetable;
+  review: ReviewCourse[];
+  courseRules: CourseRule[];
+  studyPlans: StudyPlan[];
+  /** Remember whether a waiting portal course belongs to the student. Resolves to true once it is saved. */
+  decideCourse: (course: string, decision: 'trust' | 'ignore', classIds?: string[]) => Promise<boolean>;
+  undoCourseRule: (id: string) => Promise<boolean>;
+  /** Applies one change to an exam's list. `start` is the list to use when nothing is saved yet. */
+  changeStudyPlan: (examId: string, start: StudyTask[], change: (tasks: StudyTask[]) => StudyTask[]) => void;
+
   // Theme & Preferences
   theme: 'dark' | 'light';
+  themeChoice: ThemeChoice;
+  setThemeChoice: (choice: ThemeChoice) => void;
   toggleTheme: () => void;
   
   // Collaborative Rooms State
@@ -149,8 +167,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeScreen, setActiveScreen] = useState<ScreenId>(() => readPageRoute(window.location.pathname).screen);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  const [selectedCourseCode, setSelectedCourseCode] = useState<string | null>(null);
   
   const [events, setEvents] = useState<CanonicalEvent[]>([]);
+  const datedEvents = useMemo(() => events.filter(event => event.kind !== 'material'), [events]);
+  const materials = useMemo(() => events.filter(event => event.kind === 'material'), [events]);
   const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarEntry[]>([]);
   const [academicCalendarGroups, setAcademicCalendarGroups] = useState<AcademicCalendarGroup[]>(DEFAULT_CALENDAR_GROUPS);
   const [academicCalendarGroupId, setAcademicCalendarGroupId] = useState('ALL');
@@ -180,16 +201,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dailySync, setDailySyncPreference] = useState<DailySyncPreference>({available:false,enabled:false});
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'warning' | 'error' | 'info' } | null>(null);
   
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    if (typeof window !== 'undefined') {
-      const p = new URLSearchParams(window.location.search);
-      if (p.get('theme') === 'light') return 'light';
-      if (p.get('theme') === 'dark') return 'dark';
-      try { const saved = localStorage.getItem('catalyst-theme'); if (saved === 'light' || saved === 'dark') return saved; } catch {}
-      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
-    return 'dark';
+  const [timetable, setTimetable] = useState<VerifiedTimetable>();
+  const [review, setReview] = useState<ReviewCourse[]>([]);
+  const [courseRules, setCourseRules] = useState<CourseRule[]>([]);
+  const [studyPlans, setStudyPlans] = useState<StudyPlan[]>([]);
+  const studyPlansRef = useRef<StudyPlan[]>([]);
+  const putStudyPlans = useCallback((plans: StudyPlan[]) => { studyPlansRef.current = plans; setStudyPlans(plans); }, []);
+  // One queue per exam: each save must carry the revision that the one before it returned.
+  /** Study list changes that the server has not confirmed, with the list it last confirmed. */
+  const planEdits = useRef(new Map<string, {saved?: StudyPlan; waiting: Array<(tasks: StudyTask[]) => StudyTask[]>}>());
+  const workspaceOwner = useRef<string | undefined>(undefined);
+  const extensionLinked = useRef<boolean | undefined>(undefined);
+  /** The last sync could not use the saved sign-ins, because they wait for the PIN. */
+  const signInsLocked = useRef(false);
+
+  const [themeChoice, setThemeChoiceState] = useState<ThemeChoice>(() => {
+    const asked = new URLSearchParams(window.location.search).get('theme');
+    if (asked === 'light' || asked === 'dark') return asked;
+    try { const saved = localStorage.getItem('catlas-theme'); if (saved === 'light' || saved === 'dark') return saved; } catch {}
+    return 'system';
   });
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const follow = () => setSystemDark(query.matches);
+    query?.addEventListener?.('change', follow);
+    return () => query?.removeEventListener?.('change', follow);
+  }, []);
+  const theme = themeChoice === 'system' ? systemDark ? 'dark' : 'light' : themeChoice;
+  const setThemeChoice = useCallback((choice: ThemeChoice) => {
+    setThemeChoiceState(choice);
+    try { if (choice === 'system') localStorage.removeItem('catlas-theme'); else localStorage.setItem('catlas-theme', choice); } catch {}
+  }, []);
   const [rooms, setRooms] = useState<ClassRoom[]>(initialRooms);
   const [personalEvents, setPersonalEvents] = useState<PersonalEvent[]>([]);
   const [classroomsLoading, setClassroomsLoading] = useState(true);
@@ -199,7 +242,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Sync theme class to document
   useEffect(() => {
-    try { localStorage.setItem('catalyst-theme',theme); } catch {}
     const root = document.documentElement;
     if (theme === 'dark') {
       root.classList.add('dark');
@@ -216,6 +258,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const route = readPageRoute(window.location.pathname);
       setSelectedEventId(route.eventId ?? null);
       setSelectedRoomId(route.roomId ?? null);
+      setSelectedCourseCode(route.courseCode ?? null);
       setActiveScreen(route.screen);
     };
     readRoute();
@@ -223,18 +266,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('popstate', readRoute);
   }, []);
 
-  const navigateTo = useCallback((screen: ScreenId, params?: { eventId?: string; roomId?: string }) => {
+  const navigateTo = useCallback((screen: ScreenId, params?: RouteParams) => {
+    setSelectedCourseCode(params?.courseCode ?? null);
     setSelectedEventId(params?.eventId ?? null);
     setSelectedRoomId(params?.roomId ?? null);
     setActiveScreen(screen);
     if (typeof window.scrollTo === 'function') window.scrollTo({ top: 0, behavior: 'instant' });
 
     // Update browser history URL
-    let path = `/${screen}`;
-    if (screen === 'exam-detail' && params?.eventId) path = `/exams/${encodeURIComponent(params.eventId)}`;
-    if (screen === 'room-detail' && params?.roomId) path = `/rooms/${encodeURIComponent(params.roomId)}`;
-    if ((screen === 'new-deadline' || screen === 'invite') && params?.roomId) path += `/${encodeURIComponent(params.roomId)}`;
-    if (screen === 'landing') path = '/';
+    const path = pagePath(screen, params);
     if (window.location.pathname !== path) window.history.pushState(null, '', path);
   }, []);
 
@@ -247,6 +287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOfflineSavedAt(null);
     setCurrentUser(null); setIsAuthenticated(false);
     setEvents([]); setAcademicCalendar([]); setAcademicCalendarGroups(DEFAULT_CALENDAR_GROUPS); calendarGroupChosen.current = false; setAcademicCalendarGroupId('ALL'); setAcademicCalendarByGroup({}); setLoadingAcademicGroup(null); setChanges([]); setNotifications([]); setHealth({}); setSourceReports({});
+    setTimetable(undefined); setReview([]); setCourseRules([]); putStudyPlans([]); planEdits.current.clear();
     setRooms([]); setPersonalEvents([]);
     setIsLoading(false);
     syncLock.current=false; setSyncInProgress(false);
@@ -284,6 +325,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       window.clearTimeout(retryTimer.current);
       retryAttempt.current = 0;
+      const sameWorkspace = workspaceOwner.current === data.user.studentId;
+      setConnectWorkspace(typeof data.workspaceTag === 'string' ? data.workspaceTag : undefined);
+      if (!sameWorkspace) {
+        // A code can open another workspace in this page. These are loaded apart from this response.
+        if (workspaceOwner.current) { setRooms([]); setPersonalEvents([]); planEdits.current.clear(); }
+        workspaceOwner.current = data.user.studentId;
+      }
       setCurrentUser(data.user);
       setIsAuthenticated(true);
       setIsOffline(false);
@@ -291,6 +339,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setWorkspaceExpiry(Number.isFinite(data.expiresAt) ? data.expiresAt : undefined);
       saveOfflineSchedule(data);
       setEvents(data.events);
+      setTimetable(data.timetable ?? undefined);
+      setReview(Array.isArray(data.review) ? data.review : []);
+      setCourseRules(Array.isArray(data.courseRules) ? data.courseRules : []);
+      // A list that this page is saving, or saved while this answer was on its way, is newer.
+      const plans = Array.isArray(data.studyPlans) ? data.studyPlans as StudyPlan[] : [];
+      const newer = sameWorkspace ? studyPlansRef.current.filter(plan => planEdits.current.has(plan.examId) || plan.rev > (plans.find(item => item.examId === plan.examId)?.rev ?? 0)) : [];
+      putStudyPlans([...plans.filter(plan => !newer.some(item => item.examId === plan.examId)), ...newer]);
       setAcademicCalendar(Array.isArray(data.academicCalendar) ? data.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(data.academicCalendarGroups) ? data.academicCalendarGroups : undefined));
       applySavedCalendarGroup(data.academicCalendarGroupId);
@@ -324,6 +379,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(saved.user);
       setIsAuthenticated(true);
       setEvents(saved.events);
+      setTimetable(saved.timetable);
+      setReview(saved.review ?? []);
+      putStudyPlans(saved.studyPlans ?? []);
       setAcademicCalendar(Array.isArray(saved.academicCalendar) ? saved.academicCalendar : []);
       setAcademicCalendarGroups(mergeCalendarGroups(Array.isArray(saved.academicCalendarGroups) ? saved.academicCalendarGroups : undefined));
       applySavedCalendarGroup(saved.academicCalendarGroupId);
@@ -343,6 +401,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let timer: number | undefined;
     const stop = listenToConnect(({status}) => {
       if (!status) return;
+      extensionLinked.current = status.linked;
       const first = seen.size === 0;
       let changed = false;
       for (const [source, portal] of Object.entries(status.portals)) {
@@ -406,18 +465,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const results = Object.values(job.results ?? {});
         const allOk = job.status === 'succeeded' && !results.some(result => result.state !== 'synchronized' && result.state !== 'verified_empty');
         const anySynced = hasSyncedSource(job.results);
-        const captchaNeeded = needsSyncCaptcha({ results: job.results });
         const vtopCaptcha = vtopRequiresCaptcha({ results: job.results });
-        if (allOk || anySynced) {
-          setFeedbackMessage({ text: 'Synced.', type: 'success' });
-          if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
-        } else if (captchaNeeded) {
-          setFeedbackMessage({
-            text: 'VTOP needs you to sign in again before it can sync.',
-            type: 'info',
-          });
-          setCaptchaPromptCount(count => count + 1);
-        } else {
+        const feedback = syncFeedback(job.results, allOk || anySynced, vtopCaptcha, signInsLocked.current);
+        if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+        if (feedback) setFeedbackMessage(feedback);
+        else {
           const msg = typeof job.message === 'string' ? job.message.trim() : '';
           setFeedbackMessage({
             text: msg && !isVerboseSyncMessage(msg) ? msg : 'Sync finished — open Sync to check details.',
@@ -464,15 +516,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!navigator.onLine || syncLock.current || syncJobRef.current) return;
     // Portals that were read by the extension are refreshed by it, in this browser.
     const wanted = source === 'all' ? Object.values(sourceReports) : [sourceReports[source]];
-    if (!semesterId && connectInstalled() && wanted.some(report => report?.connectionMethod === 'companion')) {
+    if (!semesterId && connectInstalled() && (extensionLinked.current ?? wanted.some(report => report?.connectionMethod === 'companion'))) {
       requestConnectSync();
-      setFeedbackMessage({ text: 'Reading your portals in background tabs. They close when they are done.', type: 'info' });
+      setFeedbackMessage({ text: 'CATlas Connect is reading your portals. If a VTOP tab opens, type the CAPTCHA there.', type: 'info' });
       return;
     }
     syncLock.current=true; setSyncInProgress(true);
     const epoch=authEpoch.current;
     try {
       setIsLoading(true);
+      const other = (['lms', 'vitol'] as const).filter(id => (source === 'all' || source === id) && sourceReports[id]?.status === 'auth_required');
+      signInsLocked.current = !!other.length && !!currentUser && await reconnectSaved(other, currentUser);
+      if (epoch !== authEpoch.current) return;
       const res = await fetch('/api/v1/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -495,23 +550,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Object.keys(data.outcomes ?? {}).length > 0 ||
         hasSyncedSource(data.results)
       );
-      const captchaNeeded = needsSyncCaptcha({ statusReports: data.statusReports, failures: data.failures, results: data.results });
       const vtopCaptcha = vtopRequiresCaptcha({ statusReports: data.statusReports, failures: data.failures, results: data.results });
-      if (data.success || anySynced) {
-        setFeedbackMessage({
-          text: 'Synced.',
-          type: 'success',
-        });
-        if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+      const feedback = syncFeedback(data.results, data.success || anySynced, vtopCaptcha, signInsLocked.current);
+      if (vtopCaptcha) setCaptchaPromptCount(count => count + 1);
+      if (feedback) {
+        setFeedbackMessage(feedback);
         if (data.statusReports) setSourceReports(data.statusReports);
         if (data.health) setHealth(data.health);
-        await refreshData();
-      } else if (captchaNeeded) {
-        setFeedbackMessage({
-          text: 'VTOP needs you to sign in again before it can sync.',
-          type: 'info',
-        });
-        setCaptchaPromptCount(count => count + 1);
         await refreshData();
       } else {
         const msg = typeof data.message === 'string' ? data.message.trim() : '';
@@ -537,7 +582,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const selectAcademicCalendarGroup = useCallback(async (groupId: string): Promise<boolean> => {
+  const selectAcademicCalendarGroup = useCallback(async (groupId: string, quiet = false): Promise<boolean> => {
     const clean = groupId.trim();
     if (!clean) return false;
     if (isOffline || loadingAcademicGroup) return false;
@@ -568,7 +613,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data?.error === 'VTOP_AUTH_EXPIRED') {
           void refreshData();
         }
-        setFeedbackMessage({ text: data?.message || 'Could not load that VTOP academic calendar option.', type: 'warning' });
+        if (!quiet) setFeedbackMessage({ text: data?.message || 'Could not load that VTOP academic calendar option.', type: 'warning' });
         return false;
       }
       if (Array.isArray(data.groups) && data.groups.length > 0) setAcademicCalendarGroups(mergeCalendarGroups(data.groups));
@@ -585,7 +630,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     } catch {
       if (epoch !== authEpoch.current) return false;
-      setFeedbackMessage({ text: 'Could not reach VTOP to load that academic calendar.', type: 'warning' });
+      if (!quiet) setFeedbackMessage({ text: 'Could not reach VTOP to load that academic calendar.', type: 'warning' });
       return false;
     } finally {
       if (epoch === authEpoch.current) setLoadingAcademicGroup(null);
@@ -596,17 +641,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const epoch=authEpoch.current;
     try{
       const res=await fetch('/api/sources/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source})});
-      if(epoch!==authEpoch.current)return;
-      if(res.ok)await refreshData();
-      else{
-        const data=await res.json().catch(()=>null);
-        if(epoch!==authEpoch.current)return;
-        setFeedbackMessage({text:data?.message||'Could not disconnect this source. Try again.',type:'warning'});
-      }
+      if(epoch!==authEpoch.current)return false;
+      if(res.ok){await refreshData();return true;}
+      const data=await res.json().catch(()=>null);
+      if(epoch!==authEpoch.current)return false;
+      setFeedbackMessage({text:data?.message||'Could not disconnect this source. Try again.',type:'warning'});
     }catch{
-      if(epoch!==authEpoch.current)return;
+      if(epoch!==authEpoch.current)return false;
       setFeedbackMessage({text:'Could not disconnect this source. Try again.',type:'warning'});
     }
+    return false;
   };
 
   useEffect(() => {
@@ -717,6 +761,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', refreshOpenInbox);
     };
   }, [activeScreen,isAuthenticated,plannerAlertsEnabled,refreshData]);
+
+  const changeCourses = async (request: () => Promise<Response>) => {
+    const epoch = authEpoch.current;
+    const problem = 'Could not save that choice. Try again.';
+    try {
+      const response = await request();
+      const data = await response.json().catch(() => null);
+      if (epoch !== authEpoch.current) return false;
+      if (!response.ok) setFeedbackMessage({text: typeof data?.message === 'string' ? data.message : problem, type: 'warning'});
+      // Also after a refusal: the list on screen was out of date.
+      await refreshData();
+      return response.ok;
+    } catch {
+      if (epoch === authEpoch.current) setFeedbackMessage({text: problem, type: 'error'});
+      return false;
+    }
+  };
+  const decideCourse = (course: string, decision: 'trust' | 'ignore', classIds?: string[]) => changeCourses(() =>
+    fetch('/api/v1/course-rules', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({course, decision, classIds})}));
+  const undoCourseRule = (id: string) => changeCourses(() => fetch('/api/v1/course-rules/' + encodeURIComponent(id), {method: 'DELETE'}));
+
+  const changeStudyPlan = (examId: string, start: StudyTask[], change: (tasks: StudyTask[]) => StudyTask[]) => {
+    const edits = planEdits.current, others = () => studyPlansRef.current.filter(plan => plan.examId !== examId);
+    const stored = studyPlansRef.current.find(plan => plan.examId === examId);
+    const latest = () => studyPlansRef.current.find(plan => plan.examId === examId) ?? {examId, rev: 0, tasks: start};
+    const show = (plan: StudyPlan) => putStudyPlans([...others(), plan]);
+    const running = edits.get(examId), edit = running ?? {saved: stored, waiting: []};
+    edits.set(examId, edit);
+    edit.waiting.push(change);
+    show({...latest(), tasks: change(latest().tasks)});
+    if (running) return; // The save in progress sends this change next.
+    // Another student may have signed in since the request was sent.
+    const replaced = () => edits.get(examId) !== edit;
+    void (async () => {
+      try {
+        let conflicts = 0;
+        while (edit.waiting.length) {
+          const {rev, tasks} = latest(), sent = edit.waiting.length;
+          const response = await fetch('/api/v1/study-plans/' + encodeURIComponent(examId), {
+            method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rev, tasks}), signal: AbortSignal.timeout(15000),
+          });
+          const data = await response.json().catch(() => null);
+          if (replaced()) return;
+          if (response.status === 409 && data?.plan && conflicts++ < 3) {
+            // Another device saved first. Put every unsaved change on top of its list.
+            edit.saved = data.plan;
+            show({...data.plan, tasks: edit.waiting.reduce((list, next) => next(list), data.plan.tasks as StudyTask[])});
+            continue;
+          }
+          if (!response.ok || !data?.plan) throw new Error(data?.message);
+          conflicts = 0;
+          edit.waiting.splice(0, sent);
+          edit.saved = data.plan;
+          show({...latest(), rev: data.plan.rev});
+        }
+        updateOfflineSchedule({studyPlans: studyPlansRef.current});
+      } catch {
+        if (replaced()) return;
+        // Show what is really saved, so an unsaved tick is not mistaken for a saved one.
+        putStudyPlans(edit.saved ? [...others(), edit.saved] : others());
+        setFeedbackMessage({text: 'Your study list was not saved. Check your connection and change it again.', type: 'error'});
+      } finally { if (!replaced()) edits.delete(examId); }
+    })();
+  };
 
   const logout = async () => {
     try {
@@ -837,6 +945,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const sameAccount=currentUser?.studentId===authedId;
         if (!sameAccount) {
           setRooms([]);setPersonalEvents([]);setClassroomsLoading(true);
+          setTimetable(undefined);setReview([]);setCourseRules([]);putStudyPlans([]);planEdits.current.clear();
+          workspaceOwner.current=authedId;extensionLinked.current=undefined;
           calendarGroupChosen.current = false;
           applySavedCalendarGroup(verifiedCopy?.academicCalendarGroupId);
         }
@@ -956,15 +1066,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearFeedback = useCallback(() => setFeedbackMessage(null), []);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
+  const toggleTheme = () => setThemeChoice(theme === 'dark' ? 'light' : 'dark');
 
   const applyClassrooms = useCallback((snapshot: ClassroomSnapshot) => {
     setRooms(snapshot.rooms);
     setPersonalEvents(snapshot.personalEvents);
     setClassroomsLoading(false);
-    saveOfflineClassrooms(snapshot.rooms, snapshot.personalEvents);
+    updateOfflineSchedule({rooms: snapshot.rooms, personalEvents: snapshot.personalEvents});
   }, []);
 
   const classroomAction = useCallback(async (action: ClassroomAction) => {
@@ -1072,6 +1180,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         navigateTo,
         selectedEventId,
         selectedRoomId,
+        selectedCourseCode,
         currentUser,
         isAuthenticated,
         isOffline,
@@ -1079,7 +1188,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         logout,
         fetchVtopCaptcha,
         loginVtop,
-        events,
+        events: datedEvents,
+        materials,
         academicCalendar,
         academicCalendarGroups,
         academicCalendarGroupId,
@@ -1105,7 +1215,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         plannerAlertsEnabled,
         setPlannerAlerts,
         clearFeedback,
+        timetable,
+        review,
+        courseRules,
+        studyPlans,
+        decideCourse,
+        undoCourseRule,
+        changeStudyPlan,
         theme,
+        themeChoice,
+        setThemeChoice,
         toggleTheme,
         rooms,
         personalEvents,

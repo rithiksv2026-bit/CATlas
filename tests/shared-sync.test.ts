@@ -313,7 +313,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
     enqueue.mockClear();deliver.mockClear();
     const owner='ACADEMIC_PUSH_OWNER';
     const now=Date.now();
-    const event={...EventNormalizer.normalizeAssignment({sourceEventId:'da-1',courseCode:'TEST1001',deadline:new Date(now+3*3600000).toISOString()},owner),personalCalendarVerified:true};
+    const event={...EventNormalizer.normalizeAssignment({sourceEventId:'da-1',courseCode:'TEST1001',deadline:new Date(now+3*3600000).toISOString()},owner),semesterVerification:'verified' as const};
     const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/academic',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}};
     await storage.saveExamPush(owner,subscription,now-1000);
     await storage.mutateRepository(owner,repo=>{repo.saveEvent(event);repo.setAcademicPushVisibility(owner,[event]);repo.setPortalReconnect(owner,'vtop',true);repo.setPortalReconnect(owner,'vtop',true);});
@@ -345,7 +345,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
     enqueue.mockClear();deliver.mockClear();
     const owner='ALERT_OWNER';
     const now=Date.now();
-    const event={...EventNormalizer.normalizeAssignment({sourceEventId:'new-da',courseCode:'TEST1001',deadline:new Date(now+72*3600000).toISOString()},owner),personalCalendarVerified:true};
+    const event={...EventNormalizer.normalizeAssignment({sourceEventId:'new-da',courseCode:'TEST1001',deadline:new Date(now+72*3600000).toISOString()},owner),semesterVerification:'verified' as const};
     await storage.saveExamPush(owner,{endpoint:'https://fcm.googleapis.com/fcm/send/alert',keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}},now-60000);
     await storage.mutateRepository(owner,repo=>{
       new ChangeDetector(repo,new NotificationGenerator(repo)).processBatch('lms',[event],false,false);

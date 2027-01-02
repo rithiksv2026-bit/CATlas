@@ -1,10 +1,10 @@
-import type {CanonicalEvent} from '../../domain/types.js';
+import type {CanonicalEvent,ReviewReason} from '../../domain/types.js';
 import {EventNormalizer,RawAssignmentItem,RawQuizItem} from '../../adapters/normalizer.js';
 import type {ISourceConnector,SourceAuthSession,SourceStatusReport,SyncOptions,SourceConnectorResult,ConnectorErrorCode,MatchedPortalCourse} from '../types.js';
 import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession,CalendarCoverage} from './moodleClient.js';
 import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
-import {courseCandidates,matchCourses,sameFacultyLabel,matchCourseSubjects,stripStaffIdentifier} from './matchCourses.js';
-import {officialActivityUrl} from './assessmentHtml.js';
+import {courseCandidates,matchCourses,sameFacultyLabel,matchCourseSubjects,publishedTeachers,stripStaffIdentifier,combineClasses} from './matchCourses.js';
+import {officialActivityUrl,type CourseMaterial} from './assessmentHtml.js';
 import {eachLimit,lookahead} from '../concurrency.js';
 
 /** Parallel page reads per student and portal. Kept low so that one sync stays gentle on the university. */
@@ -62,6 +62,9 @@ function activityLink(raw: unknown, host: string, activity: 'assign' | 'quiz'): 
     return undefined;
   }
 }
+
+const MATERIAL_COURSES=14, MATERIAL_LIMIT=250;
+const moduleNumber=(event:CanonicalEvent)=>Number(event.sourceEventId.split(':').at(-1));
 
 /** Shared Moodle protocol, isolated instance and cookie jar for each app user and source. */
 export class MoodleConnector implements ISourceConnector<RawAssignmentItem & RawQuizItem> {
@@ -228,13 +231,17 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
       const registrations = timetable?.registrations ?? [];
       const relevant = (enrolled ?? []).filter(course=>courseCandidates(course,registrations).length);
-      await eachLimit(relevant,PORTAL_CONCURRENCY,async course => {
+      // Before the first VTOP sync, keep each course's teacher so that CATlas can place these items as soon as the timetable arrives.
+      const unplaced = timetable ? [] : [...new Map(items.map(item=>[item.classId,{id:Number(item.classId?.slice('COURSE-'.length)),fullname:item.courseName ?? '',teachers:undefined as string|undefined}])).values()].slice(0,12);
+      const teachersUnread = new Set<number>();
+      await eachLimit([...relevant,...unplaced],PORTAL_CONCURRENCY,async course => {
         if(Date.now()>=budget){markPartial('the sync time limit was reached');return;}
         try {
           course.teachers = await client.courseTeachers(session,course.id,timeout());
         } catch (error) {
-          if (error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code)) throw error;
-          markPartial('course instructor details could not be verified');
+          if (timetable && error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code)) throw error;
+          teachersUnread.add(course.id);
+          if (timetable) markPartial('course instructor details could not be verified');
         }
         if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
       });
@@ -256,7 +263,6 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       // Course mapping is distinct from calendar coverage. If the authenticated
       // calendar returned no assessments with complete coverage, the deadline
       // sync is verified even while its course review identifies unmapped faculty.
-      if ((fallback || items.length>0) && relevant.some(course=>!matched.has(course.id) && !subjectMatches.has(course.id))) markPartial('some enrolled courses could not be matched to VTOP registrations');
       // Inspect individual activity pages to obtain official published times and completion.
       // A failed detail request does not erase a valid calendar record.
       const candidates:Array<RawAssignmentItem & RawQuizItem>= fallback
@@ -268,6 +274,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           })
         : items;
       const enriched:Array<RawAssignmentItem & RawQuizItem>=[];
+      const moduleTeachers = new Map<string,string[]>();
       const moduleMatches = new Map<string, NonNullable<typeof timetable>['registrations'][number]>();
       const activityPages=candidates.slice(0,60);
       const readActivity=lookahead(activityPages,PORTAL_CONCURRENCY,candidate=>{
@@ -298,6 +305,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
             const facultyLabel=/\bFaculty\s+Name\s*:\s*(.{1,180})$/i.exec(details.title)?.[1];
             const facultyNames=facultyLabel?.split(/\s*[/;]\s*/).filter(Boolean);
             if(facultyNames?.length){
+              moduleTeachers.set(item.sourceEventId,facultyNames);
               const registration=matchCourses([{...enrolledCourse,teachers:facultyNames.join('\n')}],registrations,true).get(details.courseId);
               if(registration)moduleMatches.set(item.sourceEventId,registration);
             }
@@ -308,15 +316,17 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
               return undefined;
             });
             if (teachers) {
+              moduleTeachers.set(item.sourceEventId,publishedTeachers(teachers));
               const registration = matchCourses([{...enrolledCourse,teachers}],registrations,true).get(details.courseId);
               if (registration) moduleMatches.set(item.sourceEventId,registration);
               else if ((enrolledCourse.teachers || '').split('\n').some(name=>sameFacultyLabel(name,teachers))) {
                 // A known different instructor is contrary evidence; a generic heading is not.
-                explicitConflicts.add(item.sourceEventId); block(item.sourceEventId);
+                // It is never shown as the student's, but the student is asked: portals spell names in other ways.
+                explicitConflicts.add(item.sourceEventId);this.verifiedAssignmentIds.delete(item.sourceEventId);
               }
             }
             if (!moduleMatches.has(item.sourceEventId) && sharedCourses.has(details.courseId)) {
-              ambiguousModules.add(item.sourceEventId); markPartial('some shared course instructors could not be confirmed');
+              ambiguousModules.add(item.sourceEventId);
             }
           }
           if (!explicitConflicts.has(item.sourceEventId)) activityVerified.add(item.sourceEventId);
@@ -343,11 +353,10 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if(fallback&&links.length&&!enriched.length)markPartial('calendar links could not be verified');
       const eligible = enriched.filter(item => {
         const id = item.sourceEventId;
-        if (id && explicitConflicts.has(id)) {markPartial('an assessment instructor conflicted with VTOP');return false;}
-        if (id && activityVerified.has(id)) this.blockedAssignmentIds.delete(id);
+        if (id && (activityVerified.has(id) || explicitConflicts.has(id))) this.blockedAssignmentIds.delete(id);
         if (id && this.blockedAssignmentIds.has(id)) {markPartial('unverified assessments were excluded');return false;}
         if (id && sharedCourses.has(Number(item.classId?.slice('COURSE-'.length))) && !moduleMatches.has(id)) {
-          ambiguousModules.add(id); markPartial('some shared course instructors could not be confirmed');
+          ambiguousModules.add(id);
         }
         return true;
       });
@@ -359,7 +368,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         const id=raw.sourceEventId!;
         const courseId=Number(raw.classId?.slice('COURSE-'.length));
         const course=relevant.find(c=>c.id===courseId);
-        const registration=moduleMatches.get(id) ?? (ambiguousModules.has(id)?undefined:matched.get(courseId));
+        const registration=moduleMatches.get(id) ?? (ambiguousModules.has(id)||explicitConflicts.has(id)?undefined:matched.get(courseId));
         // VITOL's authenticated personal calendar is authoritative for discovery,
         // even if a separate timetable cannot classify its quizzes. LMS requires
         // positive activity evidence for a shared/unknown faculty assignment and
@@ -368,10 +377,52 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         const personalCalendarVerified = !!registration || (this.id==='vitol'
           ? !fallback || activityVerified.has(id)
           : activityVerified.has(id) && (!timetable || (!!course && (courseFacultyUnknown || matched.has(courseId)))));
-        if(!registration){unmatched++;return {...event,semesterVerification:'unverified',personalCalendarVerified};}
-        return {...event,...registration,semesterId:timetable?.semesterId,semesterVerification:'verified',personalCalendarVerified};
+        const shell=enrolled?.find(c=>c.id===courseId) ?? unplaced.find(c=>c.id===courseId);
+        const teachers=moduleTeachers.get(id) ?? publishedTeachers(shell?.teachers);
+        const portalCourse={key:`${this.host}/${courseId}`,title:(shell?.fullname || raw.courseName || event.courseCode).slice(0,300),teachers};
+        // VITOL often publishes no teacher. The course and the current term then have to identify one registered subject.
+        const termCode=this.id==='vitol' && !explicitConflicts.has(id) && !teachers.length && !teachersUnread.has(courseId) ? subjectMatches.get(courseId) : undefined;
+        const placed=registration ?? (termCode ? combineClasses(registrations.filter(row=>row.courseCode===termCode)) : undefined);
+        if(placed)return {...event,...placed,semesterId:timetable?.semesterId,semesterVerification:'verified',personalCalendarVerified,portalCourse,matchedBy:registration?'teacher':'term'};
+        unmatched++;
+        const reviewReason:ReviewReason=!timetable?'no_timetable':!enrolled||teachersUnread.has(courseId)?'unchecked':!course?'not_in_timetable'
+          :explicitConflicts.has(id)?'teacher_differs':!teachers.length||(ambiguousModules.has(id)&&!moduleTeachers.has(id))?'teacher_missing':'teacher_differs';
+        return {...event,semesterVerification:'unverified',personalCalendarVerified,portalCourse,reviewReason};
       });
-      if(unmatched>0)markPartial('some assessments could not be mapped to the selected VTOP semester');
+      if(this.id==='lms'){
+        const found=new Map<number,CourseMaterial[]>();
+        // Assignments were read by now. A course page that fails must not lose them.
+        let stopped=false;
+        await eachLimit(relevant.slice(0,MATERIAL_COURSES),PORTAL_CONCURRENCY,async course=>{
+          if(stopped)return;
+          if(Date.now()>=budget){markPartial('the sync time limit was reached');return;}
+          try{found.set(course.id,await client.materials(session,course.id,timeout()));}
+          catch(error){
+            if(error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code))stopped=true;
+            if(error instanceof MoodleError && error.code==='RATE_LIMITED')this.retryAfterAt=error.retryAfterAt;
+            markPartial('some course pages could not be read');
+          }
+        });
+        if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
+        const materials=relevant.flatMap(course=>(found.get(course.id)??[]).flatMap((material):CanonicalEvent[]=>{
+          const teachers=publishedTeachers(course.teachers);
+          const named=material.sectionTeacher && teachers.find(name=>sameFacultyLabel(name,material.sectionTeacher!));
+          // On a shared page only a section that carries a teacher's name says whose material it is.
+          const own=sharedCourses.has(course.id) && named ? [stripStaffIdentifier(named)] : teachers;
+          const registration=sharedCourses.has(course.id)
+            ? named ? matchCourses([{...course,teachers:own.join('\n')}],registrations,true).get(course.id) : undefined
+            : matched.get(course.id);
+          const event=EventNormalizer.normalizeMaterial({sourceEventId:`lms:${this.host}:material:${material.moduleId}`,title:material.title,
+            courseCode:course.fullname.match(/\b[A-Z]{2,6}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || 'UNKNOWN',courseTitle:course.fullname.slice(0,300),
+            classId:`COURSE-${course.id}`,url:`https://${this.host}/mod/${material.type}/view.php?id=${material.moduleId}`},options.studentId,fetchedAt);
+          const portalCourse={key:`${this.host}/${course.id}`,title:course.fullname.slice(0,300),teachers:own};
+          if(registration)return [{...event,...registration,semesterId:timetable?.semesterId,semesterVerification:'verified',personalCalendarVerified:true,portalCourse,matchedBy:'teacher'}];
+          const reviewReason:ReviewReason=teachersUnread.has(course.id)?'unchecked':!teachers.length||(sharedCourses.has(course.id)&&!named)?'teacher_missing':'teacher_differs';
+          return [{...event,semesterVerification:'unverified',personalCalendarVerified:false,portalCourse,reviewReason}];
+        }));
+        // Moodle numbers modules in the order they were added, so the newest stay when there are too many.
+        normalizedEvents.push(...materials.sort((a,b)=>moduleNumber(b)-moduleNumber(a)).slice(0,MATERIAL_LIMIT));
+      }
       if(timetable?.semesterId && timetable.semesterId!==this.syncedSemester)this.matchedCourses=undefined;
       if(enrolled && !partial) this.matchedCourses=[...matched].map(([id,registration])=>({...registration,url:`https://${this.host}/course/view.php?id=${id}`}));
       else if(matched.size) this.matchedCourses=[...matched].map(([id,registration])=>({...registration,url:`https://${this.host}/course/view.php?id=${id}`}));
@@ -382,8 +433,9 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if(!partial){this.lastSuccessfulSyncAt=new Date().toISOString();this.retryAfterAt=undefined;}
       this.lastErrorMessage=partial ? 'Connected; partial sync: '+[...incomplete].join('; ')+'. Previously verified records are retained.' : undefined;
       if(process.env.VERCEL==='1' && partial)console.info(JSON.stringify({event:'moodle_partial_sync',source:this.id,reasons:[...incomplete],calendarFallback:fallback,calendarCount:candidates.length,enrolledCount:enrolled?.length,matchedCount:matched.size,unmatchedCount:unmatched,mappingStates:this.courseMapping?.reduce((counts,course)=>({...counts,[course.state]:(counts[course.state]??0)+1}),{} as Record<string,number>)}));
-      this.lastErrorCode=unmatched ? 'SEMESTER_UNVERIFIED' : undefined;
-      this.status=partial?'degraded':'live_synced';this.itemsDetected=normalizedEvents.length;
+      // Items waiting for the student's review were read correctly. They are not a sync problem.
+      this.lastErrorCode=undefined;
+      this.status=partial?'degraded':'live_synced';this.itemsDetected=items.length;
       return {source:this.id,success:true,items,normalizedEvents,isPartial:partial,sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
     }catch(error){
       if(this.session!==session)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source was disconnected during synchronization.',sourceStatus:this.status,connectionMethod:'unconfigured',fetchedAt};

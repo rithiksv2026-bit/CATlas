@@ -20,6 +20,10 @@ VTOP serves either a picture CAPTCHA or Google reCAPTCHA. reCAPTCHA can only be 
 - Linking uses a one-time code (50 random bits, ten minutes). The browser then holds a revocable device token. The server stores only hashes of both.
 - `npm run test:extension` drives real Chromium against fictional portals (needs Python Playwright, Chromium and openssl).
 
+### Saved sign-ins
+
+The website and the extension can each remember the VTOP sign-in, and a separate LMS or VITOL one, on the device (`src/vault/credentialVault.ts`). Sign-ins are encrypted with AES-GCM under a key that the browser will not export, and an optional 6 to 12 digit PIN adds a second lock with growing waits after wrong guesses. They are never stored on the server. The student always types the CAPTCHA, and a password that a portal refused is not sent again until it changes. The vault does not protect against malware or another person using the same unlocked browser profile.
+
 ### Phone bookmark
 
 For students without a laptop. A bookmarklet loads `catlas-reader.js` (`extension/src/reader.ts`) into the portal page that the student is signed in to, reads it once and uploads the same fields as the extension. Its key can only upload to that workspace and read back its timetable, and can be removed in Sources. It stops working if a portal adds a content security policy that blocks outside scripts.
@@ -32,7 +36,9 @@ A student can start without VTOP. That workspace has a random ID and proves noth
 
 - **VTOP Exams & Seating**: Syncs CAT/FAT exam schedules, slots, venues, seat locations, and seat numbers, with timetable verification enforced before official imports.
 - **VTOP Academic Calendar**: Supports eight upstream semester tracks (`ALL`, `ALL02`, `ALL03`, `ALL05`, `ALL06`, `ALL08`, `ALL11`, `WEI`). The current interface defaults to General Semester and exposes General tracks, with Month, Week, and Agenda views.
-- **LMS & VITOL Assessments**: Reads the signed-in student's personal Moodle calendar and verifies course/faculty against the VTOP timetable. Shared courses use module-level faculty evidence where published; explicit denials and known conflicting instructors are withheld. Authenticated personal-calendar quizzes and sufficiently evidenced assignments remain visible with an unverified faculty/semester label rather than disappearing when VTOP mapping is incomplete.
+- **LMS & VITOL work, confirmed by VTOP**: Reads the signed-in student's Moodle calendar and shows an item only when its course and teacher match a registration on the VTOP timetable. VITOL often names no teacher, so there the course in the current term is enough. Everything else waits in **Deadlines** with one question: is this yours? The answer is a rule for that course and teacher (`src/domain/courseLearning.ts`), applies to later items by itself, and can be undone in **Courses**. Rules never store marks, messages or page content.
+- **Courses**: The weekly timetable, with class times worked out from VTOP slot codes (`src/domain/vitSlots.ts`), and for each course its exams, deadlines, classes and linked portal courses. The slot times come from public FFCS planners, not from VIT, so check them against your own VTOP timetable.
+- **Revision lists**: Each exam starts with its usual modules (CAT 1: 1 to 3, CAT 2: 4 and 5, FAT: 1 to 7) and past papers. Items can be added, renamed and removed, and follow the student to other devices.
 - **Collaborative Classrooms & Personal Planner**: Moderated class rooms for shared deadlines alongside personal reminders and events.
 - **PWA Offline Shell & Push Notifications**: Vite-generated service worker (`sw.js`) caches app shell for offline schedule access and supports opt-in Web Push exam reminders approximately 24 hours before the exam. Schedule and seating changes are tracked in the in-app inbox.
 
@@ -63,7 +69,7 @@ A student can start without VTOP. That workspace has a random ID and proves noth
 ├── extension/              # CATlas Connect browser extension
 ├── infra/
 │   └── cloudflare-pages/   # Cloudflare Pages reverse proxy worker (_worker.js)
-├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/, catlas-intro.html)
+├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/)
 ├── public/                 # Built frontend output (public/dist) and fallback index.html
 ├── scripts/
 │   ├── api-regression.mjs          # HTTP API regression suite

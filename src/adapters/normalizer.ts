@@ -72,6 +72,16 @@ function toIsoSafe(raw?: string): string | undefined {
  * Converts heterogeneous university payload formats into typed CanonicalEvents.
  */
 export class EventNormalizer {
+  /** Course material has no date: only its course, title and link matter. */
+  public static normalizeMaterial(raw: {sourceEventId: string; title: string; courseCode: string; courseTitle: string; classId: string; url: string}, ownerUserId: string, verifiedAt: string): CanonicalEvent {
+    return {
+      id: crypto.randomUUID(), origin: 'lms', sourceEventId: raw.sourceEventId, ownerUserId, kind: 'material',
+      title: raw.title, courseCode: raw.courseCode, courseTitle: raw.courseTitle, classId: raw.classId, submissionUrl: raw.url,
+      status: 'scheduled', provenance: 'official', currentVersion: 1, materialHash: computeMaterialHash({status: 'scheduled'}),
+      timezone: 'Asia/Kolkata', lastVerifiedAt: verifiedAt, createdAt: verifiedAt,
+    };
+  }
+
   /**
    * Normalizes VTOP examination schedule item.
    */

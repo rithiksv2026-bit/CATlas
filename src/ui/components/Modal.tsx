@@ -10,7 +10,6 @@ export interface ModalProps {
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
-  mobileSheet?: boolean;
 }
 
 const modalStack: HTMLElement[] = [];
@@ -24,7 +23,6 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = 'md',
   className = '',
-  mobileSheet = false,
 }) => {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -76,16 +74,11 @@ export const Modal: React.FC<ModalProps> = ({
 
   if (!isOpen) return null;
 
-  const maxWidths = {
-    sm: 'max-w-sm',
-    md: 'max-w-md',
-    lg: 'max-w-lg',
-    xl: 'max-w-2xl',
-  };
+  const widths = {sm: 400, md: 460, lg: 540, xl: 700};
 
   const dialog = (
     <div 
-      className={`catlas-modal-backdrop fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm ${mobileSheet ? 'workspace-sheet-backdrop' : ''}`}
+      className="dialog-scrim"
       onMouseDown={(e) => { backdropDownRef.current = e.target === e.currentTarget; }}
       onClick={(e) => {
         const startedOnBackdrop = backdropDownRef.current;
@@ -100,26 +93,27 @@ export const Modal: React.FC<ModalProps> = ({
       <div 
         ref={panel}
         tabIndex={-1}
-        className={`catlas-modal-panel workspace-dialog-panel relative w-full ${maxWidths[maxWidth]} bg-[var(--card-bg)] border border-[var(--border)] rounded-xl shadow-2xl p-5 transition-all text-[var(--text)] ${className}`}
+        className={`dialog ${className}`}
+        style={{maxWidth: widths[maxWidth]}}
         onClick={(e) => e.stopPropagation()}
       >
         {title && (
-          <div className="flex shrink-0 items-center justify-between gap-3 pb-3 mb-3 border-b border-[var(--border)]">
-            <h2 id={titleId} className="text-base font-bold text-[var(--text)] tracking-tight">
+          <div className="dialog-head">
+            <h2 id={titleId}>
               {title}
             </h2>
             <button
               type="button"
               onClick={()=>close.current()}
               disabled={closeDisabled}
-              className="workspace-icon-button shrink-0"
+              className="icon-btn"
               aria-label="Close dialog"
             >
-              <X className="w-4 h-4" />
+              <X size={18} aria-hidden="true"/>
             </button>
           </div>
         )}
-        <div className="workspace-dialog-body">{children}</div>
+        <div className="dialog-body">{children}</div>
       </div>
     </div>
   );
