@@ -1,7 +1,7 @@
 import https from 'node:https';
 import tls from 'node:tls';
 
-/** Server-side VTOP transport. The extension build replaces this module with extension/src/shims/vtopTransport.ts. */
+/** Server-side VTOP transport. The phone bookmark build replaces this module with bookmark/src/shims/vtopTransport.ts. */
 // Bundled Sectigo intermediate CA certificate required for strict TLS verification with vtopcc.vit.ac.in
 const SECTIGO_INTERMEDIATE_PEM = `-----BEGIN CERTIFICATE-----
 MIIGTDCCBDSgAwIBAgIQOXpmzCdWNi4NqofKbqvjsTANBgkqhkiG9w0BAQwFADBf

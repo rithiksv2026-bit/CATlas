@@ -184,7 +184,7 @@ export class AcademicEventRepository {
     this.setLearning(owner, {plans: [...plans.filter(item => item !== current), next]});
     return {accepted: true, plan: next};
   }
-  /** Last upload from the browser extension, by portal. */
+  /** Last upload from the phone bookmark, by portal. */
   public companionState(owner: string): CompanionState { return this.companion.get(owner) ?? {}; }
   public setCompanionState(owner: string, source: keyof CompanionState, state: CompanionSourceState | undefined) {
     const next = {...this.companion.get(owner), [source]: state};

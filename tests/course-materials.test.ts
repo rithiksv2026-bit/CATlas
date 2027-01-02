@@ -7,7 +7,7 @@ import {ChangeDetector} from '../src/engine/changeDetector.js';
 import {NotificationGenerator} from '../src/engine/notificationGenerator.js';
 import {AcademicEventRepository} from '../src/persistence/repository.js';
 import {readUpload, toCanonicalEvents} from '../src/companion/payload.js';
-import {toCompanionEvents} from '../extension/src/toUpload.js';
+import {toCompanionEvents} from '../bookmark/src/toUpload.js';
 import type {CourseMaterial} from '../src/connectors/moodle/assessmentHtml.js';
 
 const HOST = 'lms.vit.ac.in';
@@ -75,7 +75,7 @@ describe('Course material on LMS pages', () => {
     expect(data.getAllEvents('STUDENT_A').filter(item => item.arrivedAt).map(item => item.title).sort()).toEqual(['Module 2 slides', 'Question bank']);
   });
 
-  it('accepts material from the extension, but only with a link to that portal', async () => {
+  it('accepts material from the phone bookmark, but only with a link to that portal', async () => {
     const events = toCompanionEvents(await read(connected('Teacher: Iris Example', async () => [file(11, 'Notes')])));
     const upload = {v: 1, source: 'lms', host: HOST, partial: false, events};
     expect(toCanonicalEvents(readUpload(JSON.parse(JSON.stringify(upload))), 'STUDENT_A', new Date().toISOString())[0]).toMatchObject({kind: 'material', title: 'Notes'});

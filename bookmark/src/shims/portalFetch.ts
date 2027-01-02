@@ -1,10 +1,5 @@
 const MAX_BYTES = 4 * 1024 * 1024;
-let portal = location.origin;
-/** The extension's background page has its own origin, so it names the one portal that it is about to read. */
-export function allowPortal(origin: string) {
-  if (!/^https:\/\/(?:lms|vitolcc[12]?)\.vit\.ac\.in$/.test(origin)) throw new Error('PORTAL_ORIGIN_REJECTED');
-  portal = origin;
-}
+const portal = location.origin;
 export class PortalFetchError extends Error {
   constructor(message: string, readonly code: string) { super(message); }
 }
@@ -15,7 +10,7 @@ export async function portalFetch(url: URL, options: {method: string; body?: str
   let response: Response, body: string;
   try {
     response = await fetch(url.href, {
-      method: options.method, body: options.body, credentials: portal === location.origin ? 'same-origin' : 'include', cache: 'no-store', redirect: 'follow',
+      method: options.method, body: options.body, credentials: 'same-origin', cache: 'no-store', redirect: 'follow',
       headers: options.body === undefined ? undefined : {'Content-Type': options.contentType ?? 'application/x-www-form-urlencoded'},
       signal: AbortSignal.timeout(Math.max(1, Math.min(options.timeoutMs, 60_000))),
     });

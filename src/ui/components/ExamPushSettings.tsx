@@ -127,7 +127,7 @@ export function ExamPushSettings() {
   return <section className="band" aria-labelledby="exam-push-heading">
     <div className="band-head">
       <h2 id="exam-push-heading">Academic notifications</h2>
-      <p>Reminders for exams, deadlines and new uploads, even when CATlas is closed.</p>
+      <p>Exam and deadline reminders, even when CATlas is closed. New uploads are announced after a sync.</p>
     </div>
     <div className="band-body">
       <div className="card u-card-stack">

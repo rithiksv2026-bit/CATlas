@@ -26,8 +26,7 @@ const call = (path: string, body?: unknown, headers: Record<string, string> = {}
 const cookieOf = (response: Response) => /catalyst_session=[^;]+/.exec(response.headers.get('set-cookie') ?? '')![0];
 const workspace = async () => cookieOf(await call('/api/v1/workspaces'));
 async function device(cookie: string) {
-  const {code} = await (await call('/api/v1/companion/pairing', {kind: 'extension'}, {Cookie: cookie})).json();
-  return (await (await call('/api/v1/companion/claim', {code, label: 'Chrome on Windows'})).json()).token as string;
+  return (await (await call('/api/v1/companion/bookmark', {}, {Cookie: cookie})).json()).token as string;
 }
 /** Without a VTOP timetable, uploaded LMS work waits in the review tray. */
 const waiting = async (cookie: string) => (await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json()).review;
@@ -36,7 +35,7 @@ const lms = (over: object = {}, event: object = {}) => ({v: 1, source: 'lms', ho
   sourceEventId: 'lms:lms.vit.ac.in:activity:assign:501', kind: 'da', title: 'Digital Assignment 1', courseCode: 'TEST1001', classId: 'COURSE-7',
   status: 'scheduled', dueAt: '2030-01-05T18:29:00.000Z', submissionUrl: 'https://lms.vit.ac.in/mod/assign/view.php?id=501', ...event}], ...over});
 
-describe('CATlas Connect pairing and intake', () => {
+describe('Phone linking and bookmark intake', () => {
   it('links a browser with a one-time code and stores only what it uploads', async () => {
     const cookie = await workspace(), token = await device(cookie);
     const saved = await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
@@ -100,13 +99,12 @@ describe('CATlas Connect pairing and intake', () => {
     const upload = readUpload({v: 1, source: 'vtop', host: 'vtopcc.vit.ac.in', partial: false, events: [], calendar});
     expect(Object.getPrototypeOf(upload.calendar!.byGroup)).toBe(Object.prototype);
   });
-  it('refuses uploads with a cookie, a wrong token or no token, and codes of the wrong kind', async () => {
+  it('refuses uploads with a cookie, a wrong token or no token, and used codes', async () => {
     const cookie = await workspace();
     for (const headers of [{Cookie: cookie}, {Authorization: 'Bearer cat_' + 'a'.repeat(43)}, {}] as Array<Record<string, string>>) {
       expect((await call('/api/v1/companion/ingest', lms(), headers)).status).toBe(401);
     }
     const {code} = await (await call('/api/v1/companion/pairing', {kind: 'phone'}, {Cookie: cookie})).json();
-    expect((await call('/api/v1/companion/claim', {code})).status).toBe(410);
     expect((await call('/api/v1/companion/link', {code})).status).toBe(200);
     expect((await call('/api/v1/companion/link', {code})).status).toBe(410);
   });
@@ -148,7 +146,7 @@ describe('CATlas Connect pairing and intake', () => {
     expect((await response.clone().json()).user).toMatchObject({workspace: true, portalId: '24TST0001'});
     expect(await waiting(cookieOf(response))).toHaveLength(1);
   });
-  it('keeps the newer timetable from the extension when a sync did not read VTOP', async () => {
+  it('keeps the newer timetable from the phone bookmark when a sync did not read VTOP', async () => {
     const cookie = await workspace(), token = await device(cookie);
     await call('/api/v1/companion/ingest', lms(), {Authorization: 'Bearer ' + token});
     const owner = repository.getAllEvents()[0]!.ownerUserId!;
@@ -174,17 +172,6 @@ describe('CATlas Connect pairing and intake', () => {
     vi.spyOn(LmsConnector.prototype, 'getStatusReport').mockReturnValue({...report, semesterId: 'CH20262705', lastSuccessfulSyncAt: new Date().toISOString()});
     const state = await (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json();
     expect(state.events).toMatchObject([{title: 'Digital Assignment 1'}]);
-  });
-  it('tells the site which workspace a browser is linked to, without naming the student', async () => {
-    const mine = await workspace(), other = await workspace();
-    const {code} = await (await call('/api/v1/companion/pairing', {kind: 'extension'}, {Cookie: mine})).json();
-    const claimed = await (await call('/api/v1/companion/claim', {code, label: 'Chrome'})).json();
-    const state = async (cookie: string) => (await call('/api/v1/workspace', undefined, {Cookie: cookie}, 'GET')).json();
-    const [me, them] = [await state(mine), await state(other)];
-    expect(claimed.workspace).toMatch(/^[0-9a-f]{24}$/);
-    expect(me.workspaceTag).toBe(claimed.workspace);
-    expect(them.workspaceTag).not.toBe(claimed.workspace);
-    expect(claimed.workspace).not.toContain(me.user.studentId);
   });
   it('explains what to do when a workspace has nothing to sync from here', async () => {
     const response = await call('/api/v1/sync', {source: 'all'}, {Cookie: await workspace()});
@@ -227,8 +214,8 @@ describe.each(['memory', 'postgres'] as const)('companion store: %s', kind => {
   const user = {id: 'ws_a', studentId: 'ws_a', name: 'VIT Student', vtopConnected: false, workspace: true};
 
   it('hands a code to exactly one of two simultaneous claims', async () => {
-    await store.putPairing('ABCDEFGHJK', {owner: 'ws_a', user, kind: 'extension'});
-    const claims = await Promise.all([store.takePairing('ABCDEFGHJK', 'extension'), store.takePairing('ABCDEFGHJK', 'extension')]);
+    await store.putPairing('ABCDEFGHJK', {owner: 'ws_a', user});
+    const claims = await Promise.all([store.takePairing('ABCDEFGHJK'), store.takePairing('ABCDEFGHJK')]);
     expect(claims.filter(Boolean)).toHaveLength(1);
     expect(claims.find(Boolean)).toMatchObject({owner: 'ws_a', user});
   });
@@ -243,7 +230,7 @@ describe.each(['memory', 'postgres'] as const)('companion store: %s', kind => {
     await store.sweep();
   });
   if (kind === 'postgres') it('stores no usable code or token, and deletes only workspaces that nothing can open', async () => {
-    await store.putPairing('ZZZZZZZZZZ', {owner: 'ws_kept', user, kind: 'phone'});
+    await store.putPairing('ZZZZZZZZZZ', {owner: 'ws_kept', user});
     await store.addDevice('secret-token', 'ws_linked', 'Chrome');
     const dump = JSON.stringify([(await db!.query('SELECT * FROM catalyst_pairing')).rows, (await db!.query('SELECT * FROM catalyst_companion')).rows]);
     expect(dump).not.toContain('ZZZZZZZZZZ');

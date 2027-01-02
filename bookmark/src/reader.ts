@@ -1,6 +1,5 @@
 import type {VerifiedTimetable} from '../../src/connectors/types.js';
 import {readMoodle, readVtop} from './read.js';
-import {sourceOf} from './messages.js';
 
 declare const __CATLAS_API__: string;
 
@@ -9,6 +8,7 @@ const script = document.currentScript as HTMLScriptElement | null;
 const token = script?.dataset.key ?? '';
 script?.remove();
 
+const sourceOf = (host: string) => host === 'vtopcc.vit.ac.in' ? 'vtop' : host === 'lms.vit.ac.in' ? 'lms' : /^vitolcc[12]?\.vit\.ac\.in$/.test(host) ? 'vitol' : undefined;
 const marked = window as Window & {catlasReading?: boolean};
 const box = document.createElement('div');
 const text = document.createElement('p'), link = document.createElement('a'), close = document.createElement('button');
@@ -34,7 +34,7 @@ async function run() {
   if (context.status === 401) return say('This bookmark was removed in CATlas. Make a new one in Sources.', true);
   const {timetable, calendarDue} = (context.data ?? {}) as {timetable?: VerifiedTimetable; calendarDue?: boolean};
   const html = document.documentElement.outerHTML;
-  const result = source === 'vtop' ? await readVtop(html, calendarDue === true, () => {}) : await readMoodle(source, location.hostname, html, timetable, () => {});
+  const result = source === 'vtop' ? await readVtop(html, calendarDue === true) : await readMoodle(source, location.hostname, html, timetable);
   if (result.state === 'signed_out') return say(`Sign in to ${name} on this page first, then use the bookmark again.`);
   if (result.state === 'unknown_page') return say(`Open your ${name} dashboard, then use the bookmark again.`);
   if (result.state === 'failed') return say(result.message ?? `${name} could not be read. Try again.`);

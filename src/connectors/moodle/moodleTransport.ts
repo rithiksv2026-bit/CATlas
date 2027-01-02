@@ -6,7 +6,7 @@ import {MoodleError} from './moodleError.js';
 export interface MoodleResponse {status:number;headers:IncomingHttpHeaders;body:string}
 export interface MoodleRequest {host:string;url:URL;cookies:string[];body?:string;contentType:string;timeout:number}
 
-/** One verified-TLS request. The extension build replaces this module with extension/src/shims/moodleTransport.ts. */
+/** One verified-TLS request. The phone bookmark build replaces this module with bookmark/src/shims/moodleTransport.ts. */
 export function sendMoodleRequest({host,url,cookies,body,contentType,timeout}:MoodleRequest):Promise<MoodleResponse> {
   return new Promise<{status:number;headers:IncomingHttpHeaders;body:string}>((resolve,reject)=>{
           let timer:ReturnType<typeof setTimeout>|undefined;

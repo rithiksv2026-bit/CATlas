@@ -17,14 +17,26 @@ import {
   AppUser
 } from '../types.js';
 
+import { istDay } from '../timeline.js';
 import { reconnectSaved } from '../savedSignIns.js';
-import { connectInstalled, listenToConnect, requestConnectSync, setConnectWorkspace } from '../connect.js';
 import type { VerifiedTimetable } from '../../connectors/types.js';
 import type { CourseRule, ReviewCourse } from '../../domain/courseLearning.js';
 import type { StudyPlan, StudyTask } from '../../domain/studyPlan.js';
 import type { ClassroomAction, ClassroomSnapshot, PersonalEvent } from '../../domain/classrooms.js';
 
-type SyncJobView = {id:string; source:string; status:string; message?:string; automatic?:boolean; results?:import('../../connectors/syncResult.js').SourceSyncResults};
+const DAILY_SYNC_KEY = 'catlas-daily-sync';
+const dailySyncMark = (studentId: string) => `${studentId} ${istDay(Date.now())}`;
+// The memory copy keeps it to one sync a day where the browser blocks storage.
+let lastDailySync: string | null = null;
+function rememberDailySync(studentId: string) {
+  lastDailySync = dailySyncMark(studentId);
+  try { localStorage.setItem(DAILY_SYNC_KEY, lastDailySync); } catch { /* Kept in memory. */ }
+}
+function syncedToday(studentId: string) {
+  if (lastDailySync !== dailySyncMark(studentId)) try { lastDailySync = localStorage.getItem(DAILY_SYNC_KEY); } catch { /* Kept in memory. */ }
+  return lastDailySync === dailySyncMark(studentId);
+}
+type SyncJobView = {id:string; source:string; status:string; message?:string; results?:import('../../connectors/syncResult.js').SourceSyncResults};
 type DailySyncPreference = {available:boolean; enabled:boolean};
 type VtopChallengeResult = {success:boolean;sessionId?:string;captchaImage?:string;error?:string;interactiveChallenge?:boolean};
 type VtopLoginFields = {sessionId:string; username:string; password:string; captchaStr:string; syncAll?:boolean};
@@ -207,7 +219,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   /** Study list changes that the server has not confirmed, with the list it last confirmed. */
   const planEdits = useRef(new Map<string, {saved?: StudyPlan; waiting: Array<(tasks: StudyTask[]) => StudyTask[]>}>());
   const workspaceOwner = useRef<string | undefined>(undefined);
-  const extensionLinked = useRef<boolean | undefined>(undefined);
   /** The last sync could not use the saved sign-ins, because they wait for the PIN. */
   const signInsLocked = useRef(false);
 
@@ -292,7 +303,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.clearTimeout(retryTimer.current);
       retryAttempt.current = 0;
       const sameWorkspace = workspaceOwner.current === data.user.studentId;
-      setConnectWorkspace(typeof data.workspaceTag === 'string' ? data.workspaceTag : undefined);
       if (!sameWorkspace) {
         // A code can open another workspace in this page. These are loaded apart from this response.
         if (workspaceOwner.current) { setRooms([]); setPersonalEvents([]); planEdits.current.clear(); }
@@ -361,26 +371,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [forgetWorkspace]);
 
-  // Show new results as soon as the extension has saved them.
-  useEffect(() => {
-    const seen = new Map<string, number>();
-    let timer: number | undefined;
-    const stop = listenToConnect(({status}) => {
-      if (!status) return;
-      extensionLinked.current = status.linked;
-      const first = seen.size === 0;
-      let changed = false;
-      for (const [source, portal] of Object.entries(status.portals)) {
-        const syncedAt = portal?.syncedAt ?? 0;
-        if (syncedAt > (seen.get(source) ?? 0)) { seen.set(source, syncedAt); changed = true; }
-      }
-      if (!changed || first) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => void refreshData(), 400);
-    });
-    return () => { stop(); window.clearTimeout(timer); };
-  }, [refreshData]);
-
   // Expiry is enforced by the server. A local clock/timer must not log users out.
   useEffect(() => {
     if (workspaceExpiry === undefined) return;
@@ -427,7 +417,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         finishedJob.current = watchedJob;
         setSyncJob(null);
-        if(job.automatic){void refreshData();return;}
         const results = Object.values(job.results ?? {});
         const allOk = job.status === 'succeeded' && !results.some(result => result.state !== 'synchronized' && result.state !== 'verified_empty');
         const anySynced = hasSyncedSource(job.results);
@@ -484,14 +473,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const syncSource = async (source: 'vtop' | 'lms' | 'vitol' | 'all' = 'all', semesterId?: string, skipVtop = false) => {
     if (!navigator.onLine || syncLock.current || syncJobRef.current) return;
     withoutVtop.current = skipVtop;
-    // Portals that were read by the extension are refreshed by it, in this browser.
-    const wanted = source === 'all' ? Object.values(sourceReports) : [sourceReports[source]];
-    if (!semesterId && connectInstalled() && (extensionLinked.current ?? wanted.some(report => report?.connectionMethod === 'companion'))) {
-      requestConnectSync();
-      setFeedbackMessage({ text: 'CATlas Connect is reading your portals. If a VTOP tab opens, type the CAPTCHA there.', type: 'info' });
-      return;
-    }
     syncLock.current=true; setSyncInProgress(true);
+    if (source === 'all' && currentUser) rememberDailySync(currentUser.studentId);
     const epoch=authEpoch.current;
     try {
       setIsLoading(true);
@@ -665,26 +648,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [forgetWorkspace,refreshData]);
 
-  // Opt-in foreground checks. The server enforces a per-owner 30-minute cooldown
-  // and queues only authorized portal sessions, even with multiple browser tabs.
-  useEffect(()=>{
-    if(!isAuthenticated||isOffline||!dailySync.available||!dailySync.enabled)return;
-    const epoch=authEpoch.current;
-    let lastCheck=0,busy=false,stopped=false;
-    const check=async()=>{
-      if(stopped||document.hidden||!navigator.onLine||busy||syncLock.current||syncJobRef.current||Date.now()-lastCheck<30*60000)return;
-      lastCheck=Date.now();busy=true;
-      try{
-        const response=await fetch('/api/sources/refresh-if-stale',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(15000)});
-        if(response.status===202){const data=await response.json();if(!stopped&&epoch===authEpoch.current&&data.job?.automatic)setSyncJob(data.job);}
-      }catch{/* Saved data and manual sync remain available. */}finally{busy=false;}
-    };
-    void check();
-    const timer=window.setInterval(()=>void check(),60000);
-    const resume=()=>{void check();};
-    window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
-    return()=>{stopped=true;window.clearInterval(timer);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
-  },[isAuthenticated,isOffline,dailySync.available,dailySync.enabled,currentUser?.studentId,signInCount]);
+  // One sync a day, when the student first opens CATlas. Any sync of all portals today, on any device, counts.
+  const startDailySync = useRef<() => void>(() => {});
+  startDailySync.current = () => {
+    if (document.hidden || !navigator.onLine || !currentUser || syncLock.current || syncJobRef.current) return;
+    const connected = Object.values(sourceReports).filter(report => report.isConfigured || report.status === 'auth_required');
+    if (!connected.length || syncedToday(currentUser.studentId)) return;
+    if (connected.every(report => report.lastSuccessfulSyncAt && istDay(Date.parse(report.lastSuccessfulSyncAt)) === istDay(Date.now()))) return;
+    void syncSource('all');
+  };
+  useEffect(() => {
+    if (!isAuthenticated || isOffline || !dailySync.available || !dailySync.enabled) return;
+    const check = () => startDailySync.current();
+    check();
+    window.addEventListener('online', check); document.addEventListener('visibilitychange', check);
+    return () => { window.removeEventListener('online', check); document.removeEventListener('visibilitychange', check); };
+  }, [isAuthenticated, isOffline, dailySync.available, dailySync.enabled, currentUser?.studentId]);
 
   const vtopConfigured = sourceReports.vtop?.isConfigured === true;
   const vtopStatus = sourceReports.vtop?.status;
@@ -921,7 +900,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!sameAccount) {
           setRooms([]);setPersonalEvents([]);setClassroomsLoading(true);
           setTimetable(undefined);setReview([]);setCourseRules([]);putStudyPlans([]);planEdits.current.clear();
-          workspaceOwner.current=authedId;extensionLinked.current=undefined;
+          workspaceOwner.current=authedId;
           calendarGroupChosen.current = false;
           applySavedCalendarGroup(verifiedCopy?.academicCalendarGroupId);
         }
@@ -930,6 +909,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsAuthenticated(true);
         syncLock.current=false;setSyncInProgress(false);
         setSyncJob(data.syncJob ?? null);
+        if (data.syncJob?.source === 'all') rememberDailySync(authedId);
         setIsOffline(false);
         if (data.events) setEvents(data.events);
         else if (verifiedCopy) {

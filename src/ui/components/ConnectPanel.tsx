@@ -1,15 +1,10 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {ClipboardCheck, ClipboardList, Download, ListChecks, Monitor, Trash2} from 'lucide-react';
+import {Monitor, Trash2} from 'lucide-react';
 import {Button} from './Button.js';
-import {createPairingCode, formatCode, requestConnectSync, useConnect, type ConnectSource} from '../connect.js';
+import {createPairingCode, formatCode} from '../connect.js';
 import {formatRelativeAge} from '../format.js';
 import {useApp} from '../context/AppContext.js';
 
-const portals: Array<{id: ConnectSource; name: string; url: string; icon: typeof ClipboardList}> = [
-  {id: 'vtop', name: 'VTOP', url: 'https://vtopcc.vit.ac.in/vtop/open/page', icon: ClipboardList},
-  {id: 'lms', name: 'LMS', url: 'https://lms.vit.ac.in/my/', icon: ClipboardCheck},
-  {id: 'vitol', name: 'VITOL', url: 'https://vitolcc.vit.ac.in/my/', icon: ListChecks},
-];
 type Device = {id: string; label: string; lastSeenAt: string};
 
 /** For students without a laptop: a bookmark that reads the portal page they are signed in to on this phone. */
@@ -51,7 +46,7 @@ function PhoneLink() {
   const create = async () => {
     setError('');
     try {
-      const next = await createPairingCode('phone');
+      const next = await createPairingCode();
       setCode(next);
       // The code travels in the fragment, which browsers never send to a server or write to its logs.
       const url = `${window.location.origin}/#link=${next.code}`;
@@ -83,63 +78,19 @@ function PhoneLink() {
 
 export function ConnectPanel() {
   const {isOffline} = useApp();
-  const {installed, status, linking, error, link} = useConnect();
   const [devices, setDevices] = useState<Device[]>([]);
-  const [manual, setManual] = useState('');
-  const [manualError, setManualError] = useState('');
-  const linked = installed && status?.linked === true;
   const loadDevices = useCallback(async () => {
     const response = await fetch('/api/v1/companion/devices', {cache: 'no-store'}).catch(() => null);
     const data = response?.ok ? await response.json().catch(() => null) as {devices?: Device[]} | null : null;
     if (Array.isArray(data?.devices)) setDevices(data.devices);
   }, []);
-  useEffect(() => { if (!isOffline) void loadDevices(); }, [loadDevices, linked, isOffline]);
+  useEffect(() => { if (!isOffline) void loadDevices(); }, [loadDevices, isOffline]);
   const remove = async (id: string) => {
     await fetch('/api/v1/companion/devices/' + encodeURIComponent(id), {method: 'DELETE'}).catch(() => {});
     await loadDevices();
   };
-  const reading = portals.some(({id}) => status?.portals[id]?.state === 'reading' && Date.now() - status.portals[id]!.at < 240_000);
 
   return <section className="stack" aria-label="More ways to connect">
-    <div className="band only-wide">
-      <div className="band-head">
-        <h2 id="connect-title">CATlas Connect for your laptop</h2>
-        <p>The most reliable way to sync. It fills in your sign-in and you complete VTOP's check.</p>
-      </div>
-      <div className="band-body">
-        {linked ? <>
-          <ul className="p-list">{portals.map(({id, name, url, icon: Icon}) => {
-            const portal = status?.portals[id];
-            return <li key={id} className="p-item u-static-item u-connect-row" data-source={id}>
-              <span className="p-icon" data-line={id}><Icon size={20} aria-hidden="true"/></span>
-              <span className="p-main"><strong>{name}</strong></span>
-              <span className="p-end" role="status">{!portal ? 'Not read yet' : portal.state === 'reading' ? 'Reading…'
-                : portal.state === 'signed_out' ? 'Signed out' : portal.state === 'failed' ? portal.message ?? 'Could not be read'
-                : `${portal.count ?? 0} ${portal.count === 1 ? 'item' : 'items'}, ${formatRelativeAge(portal.syncedAt ?? portal.at)}`}
-                {portal && (portal.state === 'signed_out' || portal.state === 'failed') && <> <a className="link" href={url} target="_blank" rel="noopener noreferrer">Sign in to {name}</a></>}</span>
-            </li>;
-          })}</ul>
-          {status?.vault === 'empty' && <p className="notice">Save your VTOP sign-in in the extension's window, and each sync only needs the CAPTCHA.</p>}
-          {status?.vault === 'locked' && <p className="notice">Your saved sign-ins are locked. Open the extension and enter your PIN.</p>}
-          <Button className="justify-self-start" size="sm" isLoading={reading} disabled={reading || isOffline} onClick={requestConnectSync}>Sync from this browser</Button>
-        </> : installed ? <div className="card u-card-stack">
-          <p>Installed. Link it once.</p>
-          <Button className="justify-self-start" isLoading={linking} disabled={linking || isOffline} onClick={() => void link()}>Link this browser</Button>
-          <details><summary className="small">Link with a code instead</summary>
-            <div className="section mt-3"><p className="muted">{manual ? <>Enter <strong className="num">{formatCode(manual)}</strong> in the extension's window within ten minutes.</> : 'Use this if the button does not respond.'}</p>
-              {!manual && <Button className="justify-self-start" size="sm" variant="outline" onClick={() => void createPairingCode('extension').then(next => setManual(next.code)).catch(reason => setManualError(reason.message))}>Get a code</Button>}
-              {manualError && <p role="alert" className="field-error">{manualError}</p>}</div>
-          </details>
-        </div> : <div className="card">
-          <ol className="steps">
-            <li><a className="link" href="/catlas-connect.zip" download><Download size={16} aria-hidden="true"/>Download the extension</a> for Chrome, Edge or Brave on a laptop, and unzip the file.</li>
-            <li><strong>Open chrome://extensions.</strong> Turn on Developer mode, choose Load unpacked, and pick the catlas-connect folder.</li>
-            <li><strong>Reload this page.</strong> A Link this browser button appears here.</li>
-          </ol>
-        </div>}
-        {error && <p role="alert" className="field-error">{error}</p>}
-      </div>
-    </div>
     <PhoneLink/>
     <PhoneBookmark onCreated={loadDevices}/>
     {devices.length > 0 && <div className="band">

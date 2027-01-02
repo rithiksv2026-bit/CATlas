@@ -19,7 +19,7 @@ export const tutorialSteps = [
   },
   {
     id: 'help', title: 'Find help any time', icon: CircleHelp,
-    description: <>Choose <strong>Help</strong> with the question mark for step-by-step guides on CATlas Connect, <strong>Notifications</strong>, and syncing. You can restart this tour there.</>,
+    description: <>Choose <strong>Help</strong> with the question mark for step-by-step guides on syncing and <strong>Notifications</strong>. You can restart this tour there.</>,
   },
 ] as const;
 

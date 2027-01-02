@@ -196,19 +196,14 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect(await storage.jobForOwner(first.id,'a')).toMatchObject({status:'auth_required'});
   });
 
-  it('selects only opted-in students with valid sessions for one daily job',async()=>{
+  it('remembers who turned the daily sync off',async()=>{
     for (const owner of ['yes','no','expired']) {
       await storage.createSession(owner,owner,{owner},owner === 'expired' ? Date.now()-500 : future());
     }
     expect(await storage.dailyEnabled('yes')).toBe(true);
     await storage.setDaily('no',false);
-    await storage.setDaily('expired',true);
     await storage.createSession('no-again','no',{owner:'no'},future());
     expect(await storage.dailyEnabled('no')).toBe(false);
-    expect(await storage.dailyBatch('2026-11-21')).toEqual([{owner:'yes',id:'yes'}]);
-    const job = await storage.reserveJob('yes','yes','all',undefined,'2026-11-21');
-    expect(await secondInstance.dailyBatch('2026-11-21')).toEqual([]);
-    expect((await secondInstance.reserveJob('yes','yes','all',undefined,'2026-11-21')).id).toBe(job.id);
     expect((await request('/api/internal/daily-sync')).status).toBe(401);
   });
 
@@ -396,7 +391,7 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await storage.classrooms.apply(leader,{type:'personal-add',event});
   });
 
-  it('still schedules the daily sync when the reminder sweep cannot be queued',async()=>{
+  it('finishes the nightly reminder sweep without syncing any portal, even when the queue is down',async()=>{
     vi.stubEnv('CATALYST_PUSH_PUBLIC_KEY','fixture-public-key');
     vi.stubEnv('CATALYST_PUSH_PRIVATE_KEY','fixture-private-key');
     vi.stubEnv('VERCEL','1');
@@ -406,8 +401,8 @@ describe('Shared PostgreSQL and queued sync',()=>{
     });
     enqueue.mockClear();
     const response=await request('/api/internal/daily-sync',undefined,{headers:{Authorization:'Bearer synthetic-cron-secret'}});
-    expect(enqueue.mock.calls.map(([topic])=>topic)).toEqual(['catalyst-exam-push','catalyst-sync']);
-    expect(response.status).toBe(202);
+    expect(enqueue.mock.calls.map(([topic])=>topic)).toEqual(['catalyst-exam-push']);
+    expect(response.status).toBe(200);
   });
 
   it('catches up a short-notice quiz without scheduling two overdue reminders, and handles overnight quiet hours in IST',()=>{
@@ -428,34 +423,6 @@ describe('Shared PostgreSQL and queued sync',()=>{
     expect(await storage.updatePushPreferences('OTHER',id,prefs)).toBe(false);
     expect(await storage.updatePushPreferences('OWNER',id,prefs)).toBe(true);
     expect((await secondInstance.examPushSubscriptions('OWNER'))[0]?.preferences.quizzes).toBe(false);
-  });
-
-  it('throttles automatic checks across devices and rejects opt-out, invalid and foreign sessions',async()=>{
-    await storage.createSession('auto-session','AUTO_OWNER',{owner:'AUTO_OWNER'},future());
-    await storage.setDaily('AUTO_OWNER',false); // Existing account defaults enable scheduled sync; test explicit opt-out.
-    expect(await storage.reserveAutomaticJob('AUTO_OWNER','auto-session')).toBeUndefined();
-    await storage.setDaily('AUTO_OWNER',true);
-    expect(await storage.reserveAutomaticJob('AUTO_OWNER','unknown')).toBeUndefined();
-    expect(await storage.reserveAutomaticJob('OTHER','auto-session')).toBeUndefined();
-    const results=await Promise.all([storage.reserveAutomaticJob('AUTO_OWNER','auto-session'),secondInstance.reserveAutomaticJob('AUTO_OWNER','auto-session')]);
-    const job=results.find(Boolean)!;
-    expect(results.filter(Boolean)).toHaveLength(1);
-    expect(job.automatic).toBe(true);
-    await storage.failUndispatchedJob(job.id);
-    expect(await secondInstance.reserveAutomaticJob('AUTO_OWNER','auto-session')).toBeUndefined();
-  });
-
-  it('selects only academic-notification subscribers for bounded background checks',async()=>{
-    const sub=(id:string)=>({endpoint:'https://fcm.googleapis.com/fcm/send/'+id,keys:{p256dh:'a'.repeat(87),auth:'b'.repeat(22)}});
-    for(const owner of ['ACTIVE','LEGACY','OPT_OUT','EXPIRED']){
-      await storage.createSession(owner,owner,{owner},owner==='EXPIRED'?Date.now()-1000:future());
-      await storage.saveExamPush(owner,sub(owner),owner==='LEGACY'?undefined:Date.now());
-    }
-    await storage.setDaily('OPT_OUT',false);
-    expect(await storage.academicFreshnessBatch(8)).toEqual([{owner:'ACTIVE',id:'ACTIVE'}]);
-    const job=await storage.reserveAutomaticJob('ACTIVE','ACTIVE');
-    expect(job?.automatic).toBe(true);
-    expect(await storage.academicFreshnessBatch(8)).toEqual([]);
   });
 
   it('returns source-specific outcomes and still queues Sync All after VTOP disconnect',async()=>{
@@ -558,18 +525,8 @@ describe('Shared PostgreSQL and queued sync',()=>{
     await runQueuedSync({id});
     expect(sync).toHaveBeenCalledTimes(2);
 
-    const accountLookup = vi.spyOn(VtopConnector.prototype,'fetchPortalAccount');
-    await storage.setDaily('OTHER_TEST',false);
     expect((await request('/api/sources/daily-sync',cookie,post({enabled:true}))).status).toBe(200);
-    const cron = {headers:{Authorization:'Bearer synthetic-cron-secret'}};
-    expect((await (await request('/api/internal/daily-sync',undefined,cron)).json()).queued).toBe(1);
-    await vi.waitFor(async()=>{
-      const {rows} = await db.query<{status:string;results:unknown}>("SELECT status, results FROM catalyst_jobs WHERE daily_day IS NOT NULL");
-      expect(rows[0]).toMatchObject({status:'succeeded',results:{vtop:{state:'synchronized'},lms:{state:'not_connected'},vitol:{state:'not_connected'}}});
-    },{timeout:4000});
-    expect(sync).toHaveBeenCalledTimes(3);
-    expect(accountLookup).not.toHaveBeenCalled();
-    expect((await (await request('/api/internal/daily-sync',undefined,cron)).json()).queued).toBe(0);
+    expect(sync).toHaveBeenCalledTimes(2);
     expect((await secondInstance.getRepository('STUDENT_TEST')).getAllEvents()).toHaveLength(1);
   }, 15_000);
 
