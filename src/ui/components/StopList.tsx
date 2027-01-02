@@ -8,6 +8,6 @@ export function daysAway(day: string, now?: number) {
 }
 
 /** Exams and deadlines in the order they arrive. */
-export function StopList(props: {stops: Stop[]; first?: number; arrived?: Set<string>}) {
+export function StopList(props: {stops: Stop[]; first?: number; oneCourse?: boolean; arrived?: Set<string>}) {
   return <PhoneStops {...props}/>;
 }

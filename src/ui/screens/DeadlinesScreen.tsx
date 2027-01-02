@@ -76,10 +76,10 @@ export function DeadlinesScreen({source}: {source?: 'lms' | 'vitol'}) {
         <p>{notes.join(' ')}</p>
         <Go className="link" to="sources">Open Sources</Go>
       </div>}
+      <ReviewTray/>
       {allStops.length > 0 ? groups.map(([heading, items]) => items.length > 0 &&
         <section key={heading} className="section" aria-label={heading}><h2>{heading}</h2><StopList stops={items} first={50}/></section>)
         : <div className="empty"><p>{sourceReports.vtop?.lastSuccessfulSyncAt && !review.length && SOURCES.every(item => fullyRead(sourceReports[item.source])) ? "You're free. Nothing is due." : 'Nothing here right now.'}</p></div>}
-      <ReviewTray/>
       {sections.map(([name, items]) => items.length > 0 &&
         <section key={name} className="section" aria-label={name}><details open={name === 'No date published'}><summary className="font-semibold">{name} <span className="faint num">{items.length}</span></summary><WorkRows items={items}/></details></section>)}
     </div>;
@@ -92,10 +92,10 @@ export function DeadlinesScreen({source}: {source?: 'lms' | 'vitol'}) {
   return <div className="page">
     <DeadlinesHeader active={tab.to}/>
     {note && <div className="notice" data-tone={report?.isConfigured ? 'warn' : undefined} role="status"><p>{note}</p><Go className="link" to="sources">Open Sources</Go></div>}
+    <ReviewTray source={source}/>
     <section className="section" aria-label={`Upcoming ${tab.what}`}>
       {ahead.length ? <StopList stops={ahead}/> : !note && <div className="empty"><p>{fullyRead(report) && !review.some(course => course.source === source) ? `You're free. No ${tab.what} due.` : 'Nothing here right now.'}</p></div>}
     </section>
-    <ReviewTray source={source}/>
     {sections.map(([name, items]) => items.length > 0 &&
       <section key={name} className="section" aria-label={name}><details open={name === 'No date published'}><summary className="font-semibold">{name} <span className="faint num">{items.length}</span></summary><WorkRows items={items}/></details></section>)}
   </div>;

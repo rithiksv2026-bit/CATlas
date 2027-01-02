@@ -53,10 +53,10 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
     <PhoneHero eye={eye} next={next} empty={connected ? 'Nothing is due' : 'Connect your portals to see what is next'}/>
     <div className="p-body">
       {(stops.length > 0 || courses.length > 0) && <PhoneWeek courses={courses} stops={stops}/>}
-      {connected && <HomeAhead stops={stops}/>}
+      {connected && <HomeAhead stops={stops} above={next}/>}
       {review.length > 0 && <div className="notice"><p>Quick check for {review.length === 1 ? '1 course' : `${review.length} courses`}</p><Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check</Go></div>}
       {connected && <TeacherPosts/>}
-      {stops.length > 0 ? <section className="section" aria-labelledby="next-heading"><h2 id="next-heading">Coming up</h2><StopList stops={stops} arrived={arrived} first={5}/></section>
+      {stops.length > 0 ? stops.length > 1 && <section className="section" aria-labelledby="next-heading"><h2 id="next-heading">Coming up</h2><StopList stops={stops.slice(1)} arrived={arrived} first={4}/></section>
         : !connected && !isOffline && <div className="grid gap-3">
           {onOpenVtop && currentUser?.workspace && <Button size="lg" onClick={onOpenVtop}>Sign in with VTOP</Button>}
           <Button size="lg" variant="outline" onClick={() => navigateTo('sources')}>Other ways to connect</Button>

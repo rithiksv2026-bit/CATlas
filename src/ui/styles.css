@@ -371,7 +371,9 @@
   .app[data-shell] .main { padding-top: 28px; }
   .app[data-shell] .chrome { height: 100dvh; flex-direction: column; align-items: stretch; gap: 14px; padding: 14px 12px 12px; border: 0; background: #000; overflow-y: auto; }
   .app[data-shell] .brand { align-self: flex-start; }
-  .app[data-shell] .nav { display: grid; }
+  .app[data-shell] .nav { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .app[data-shell] .nav-item { padding-inline: 8px; }
+  .app[data-shell] .nav-item span { white-space: nowrap; }
   .app[data-shell] .nav + .nav { padding-top: 12px; border-top: 1px solid var(--line); }
   .app[data-shell] .sync { order: 0; }
   .app[data-shell] .sync > .btn:first-child { flex: 1; }
@@ -396,8 +398,8 @@
   .watch .lead { font-size: 1.75rem; line-height: 1.1; }
   .page > .runway { display: none; }
   .arrival { right: 12px; left: 12px; bottom: calc(74px + env(safe-area-inset-bottom)); width: auto; gap: 12px; padding: 20px 96px 20px 18px; border-radius: 18px; }
-  /* The cross closes it here, so the list and the second button only take room. */
-  .arrival button.btn, .arrival .actions:not(:has(a)) { display: none; }
+  /* The cross closes it here, so the second button only takes room. */
+  .arrival button.btn[data-variant=outline] { display: none; }
   .cal-head-actions { width: 100%; justify-content: space-between; gap: 8px; }
   .cal-head-actions .segmented button { padding-inline: 11px; }
   .cal-page .page-head { position: relative; }

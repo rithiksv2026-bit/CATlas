@@ -248,11 +248,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedEventId(params?.eventId ?? null);
     setSelectedRoomId(params?.roomId ?? null);
     setActiveScreen(screen);
-    if (typeof window.scrollTo === 'function') window.scrollTo({ top: 0, behavior: 'instant' });
 
-    // Update browser history URL
+    // Each entry remembers where its page was left, so that going back returns to the same place.
     const path = pagePath(screen, params);
-    if (window.location.pathname !== path) window.history.pushState(null, '', path);
+    if (window.location.pathname !== path) {
+      window.history.replaceState({...window.history.state, y: window.scrollY}, '');
+      window.history.pushState({inApp: true}, '', path);
+    }
+    if (typeof window.scrollTo === 'function') window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
 
   const forgetWorkspace = useCallback(() => {

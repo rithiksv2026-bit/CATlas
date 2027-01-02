@@ -32,6 +32,7 @@ function Probe() {
     <button onClick={()=>{setLogin('pending');void app.loginVtop(credentials).then(result=>setLogin(result.success?'ok':'failed'));}}>Login</button>
     <button onClick={()=>void app.syncSource('lms')}>Start sync</button>
     <button onClick={()=>void app.refreshData()}>Refresh</button>
+    <button onClick={()=>app.navigateTo('courses')}>Open courses</button>
     <button onClick={()=>void app.selectAcademicCalendarGroup('ALL02')}>Pick flexible</button>
   </>;
 }
@@ -40,6 +41,22 @@ const signedIn = () => waitFor(()=>expect(text('auth')).toBe('true'));
 
 beforeEach(()=>{localStorage.clear();window.scrollTo=vi.fn();});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();localStorage.clear();});
+
+describe('Going back',()=>{
+  it('remembers where the page was left and that it was opened inside CATlas',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>Response.json(workspace)));
+    window.history.replaceState(null,'','/');
+    render(<AppProvider><Probe/></AppProvider>);
+    await signedIn();
+    const replace=vi.spyOn(window.history,'replaceState'),push=vi.spyOn(window.history,'pushState');
+    Object.defineProperty(window,'scrollY',{configurable:true,value:640});
+    fireEvent.click(screen.getByText('Open courses'));
+    Reflect.deleteProperty(window,'scrollY');
+    expect(replace).toHaveBeenCalledWith({y:640},'');
+    expect(push).toHaveBeenCalledWith({inApp:true},'','/courses');
+    window.history.replaceState(null,'','/');
+  });
+});
 
 describe('VTOP stays signed in while CATlas is open',()=>{
   afterEach(()=>{vi.useRealTimers();Reflect.deleteProperty(document,'hidden');});

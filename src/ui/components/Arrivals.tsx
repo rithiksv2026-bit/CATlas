@@ -75,6 +75,7 @@ export function ArrivalAnnouncement() {
   if (!fresh.length) return null;
   const courses = [...new Set(fresh.map(courseOf))].filter(Boolean), only = fresh.length === 1 ? fresh[0]! : undefined;
   const href = only && safeHref(only.submissionUrl);
+  const show = () => { close(); document.getElementById('arrivals-heading')?.scrollIntoView({block: 'start'}); };
   return <aside className="arrival" aria-label="New uploads">
     <img src={eye} alt="" width="2048" height="1152"/>
     <button type="button" className="icon-btn" onClick={close} aria-label="Close new uploads"><X size={18} aria-hidden="true"/></button>
@@ -84,7 +85,8 @@ export function ArrivalAnnouncement() {
     </div>
     <div className="actions">
       {href && <a className="btn" data-variant="primary" href={href} target="_blank" rel="noopener noreferrer" onClick={close}>Open in {only!.origin === 'vitol' ? 'VITOL' : 'LMS'}</a>}
-      <Button variant={href ? 'outline' : 'primary'} onClick={close}>Got it</Button>
+      {!only && <Button onClick={show}>See them</Button>}
+      <Button variant={href || !only ? 'outline' : 'primary'} onClick={close}>Got it</Button>
     </div>
   </aside>;
 }

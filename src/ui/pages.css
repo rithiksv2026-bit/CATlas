@@ -101,7 +101,7 @@
 .class-times b { font-weight: 620; }
 
 @media (min-width: 861px) {
-  .exam-page .facts:not(.panel .facts) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .exam-page .facts:not(.panel .facts) { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
   .exam-page .facts:not(.panel .facts) > div { padding: 16px 18px; border-radius: 18px; background: var(--surface); }
   .exam-page .split > .section:first-child { padding: 20px 22px; border-radius: 22px; background: var(--surface); }
   .exam-page .split > .section:first-child .progress { background: var(--line-2); }
@@ -159,7 +159,7 @@
 .posts-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 @media (max-width: 860px) {
   .ahead { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .ahead > li:nth-child(3) { grid-column: 1 / -1; }
+  .ahead > li:nth-child(3), .ahead > li:only-child { grid-column: 1 / -1; }
   .ahead-card { min-height: 158px; padding: 15px 16px; }
   .ahead > li:nth-child(3) .ahead-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 0; }
   .ahead > li:nth-child(3) .ahead-left { grid-area: 1 / 2 / span 3; margin: 0; }
