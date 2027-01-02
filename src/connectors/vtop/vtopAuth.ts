@@ -58,10 +58,6 @@ function interactiveLoginForm(form:string) {
 }
 
 function vtopLoginFailure(html:string): VtopAuthResult | undefined {
-  const form=studentLoginForm(html);
-  if (form && interactiveLoginForm(form)) {
-    return {success:false,error:'VTOP_INTERACTIVE_CHALLENGE',message:'VTOP requires an extra security check.'};
-  }
   // Ignore hidden templates, closed modals, and status messages; they are not the response shown to the student.
   const text = (visibleVtopResponse(visibleMarkup(html)).text || '').replace(/\s+/g, ' ');
   if (/invalid\s*captcha|captcha\s*(?:is\s*)?(?:incorrect|invalid)/i.test(text)) {
@@ -72,6 +68,11 @@ function vtopLoginFailure(html:string): VtopAuthResult | undefined {
   }
   if (/invalid\s*(?:user\s*name|login\s*id|user\s*id|password|credentials|registration\s*(?:number|no\.?))|user\s*does\s*not\s*exist/i.test(text)) {
     return {success:false,error:'INVALID_CREDENTIALS',message:'VTOP rejected the username or password.'};
+  }
+  // Last, because VTOP's answer to a wrong password can come with a reCAPTCHA form.
+  const form=studentLoginForm(html);
+  if (form && interactiveLoginForm(form)) {
+    return {success:false,error:'VTOP_INTERACTIVE_CHALLENGE',message:'VTOP requires an extra security check.'};
   }
 }
 

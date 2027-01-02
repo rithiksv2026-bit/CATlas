@@ -29,7 +29,7 @@ function PhoneBookmark({onCreated}: {onCreated: () => Promise<void>}) {
     try { await navigator.clipboard.writeText(address); setCopied(true); }
     catch { setError('Copying is blocked here. Press and hold the address below to copy it.'); }
   };
-  return <div className="only-narrow"><details className="connect-more" open={address ? true : undefined}><summary>VTOP keeps asking for reCAPTCHA?</summary><div className="section mt-3">
+  return <div className="only-narrow"><details className="connect-more" open={address ? true : undefined}><summary>VTOP CAPTCHA not loading?</summary><div className="section mt-3">
     <p className="muted prose">Sign in on VTOP's own page, then tap a CATlas bookmark to save your exams here.</p>
     {!address ? <Button className="justify-self-start" size="sm" variant="outline" onClick={() => void create()}>Make my bookmark</Button> : <>
       <ol className="steps">
