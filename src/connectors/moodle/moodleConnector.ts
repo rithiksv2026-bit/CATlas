@@ -6,6 +6,7 @@ import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
 import {courseCandidates,matchCourses,matchTeacherPages,sameFacultyLabel,matchCourseSubjects,publishedTeachers,stripStaffIdentifier,combineClasses} from './matchCourses.js';
 import {officialActivityUrl,type CourseMaterial} from './assessmentHtml.js';
 import {eachLimit,lookahead} from '../concurrency.js';
+import {computeMaterialHash} from '../../domain/crypto.js';
 
 /** Parallel page reads per student and portal. Kept low so that one sync stays gentle on the university. */
 const PORTAL_CONCURRENCY=4;
@@ -452,12 +453,14 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
             courseCode:course.fullname.match(/\b[A-Z]{2,6}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || 'UNKNOWN',courseTitle:course.fullname.slice(0,300),
             classId:`COURSE-${course.id}`,url:`https://${this.host}/mod/${material.type}/view.php?id=${material.moduleId}`},options.studentId,fetchedAt);
           const portalCourse={key:`${this.host}/${course.id}`,title:course.fullname.slice(0,300),teachers:own};
+          // Reported only so that a copy saved earlier is hidden. ChangeDetector never saves a new one.
+          if(material.locked)return [{...event,status:'cancelled',materialHash:computeMaterialHash({status:'cancelled'}),semesterVerification:'unverified',personalCalendarVerified:false,portalCourse}];
           if(registration)return [{...event,...registration,semesterId:timetable?.semesterId,semesterVerification:'verified',personalCalendarVerified:true,portalCourse,matchedBy:'teacher'}];
           const reviewReason:ReviewReason=teachersUnread.has(course.id)?'unchecked':!teachers.length||(sharedCourses.has(course.id)&&!named)?'teacher_missing':'teacher_differs';
           return [{...event,semesterVerification:'unverified',personalCalendarVerified:false,portalCourse,reviewReason}];
         }));
         // Moodle numbers modules in the order they were added, so the newest stay when there are too many.
-        normalizedEvents.push(...materials.sort((a,b)=>moduleNumber(b)-moduleNumber(a)).slice(0,MATERIAL_LIMIT));
+        normalizedEvents.push(...materials.sort((a,b)=>Number(a.status==='cancelled')-Number(b.status==='cancelled')||moduleNumber(b)-moduleNumber(a)).slice(0,MATERIAL_LIMIT));
       }
       if(timetable?.semesterId && timetable.semesterId!==this.syncedSemester)this.matchedCourses=undefined;
       if(enrolled && !partial) this.matchedCourses=[...matched].map(([id,registration])=>({...registration,url:`https://${this.host}/course/view.php?id=${id}`}));

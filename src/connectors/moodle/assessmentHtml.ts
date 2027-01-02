@@ -143,7 +143,11 @@ export function moduleSectionTeacher(html: string, moduleId: string) {
 }
 
 
-export interface CourseMaterial {moduleId: string; type: typeof MATERIAL_TYPES[number] | 'assign'; title: string; sectionTeacher?: string}
+export interface CourseMaterial {moduleId: string; type: typeof MATERIAL_TYPES[number] | 'assign'; title: string; sectionTeacher?: string;
+  /** Moodle shows its name but keeps this student out, for example because it is for another teacher's group. */
+  locked?: true}
+
+const LOCK_NOTICE = /not available|restricted/i;
 
 /** Everything teachers put on a course page: assignments, files, folders, links, pages and posts that carry a link. */
 export function courseItems(html: string, host: string): CourseMaterial[] {
@@ -163,8 +167,17 @@ export function courseItems(html: string, host: string): CourseMaterial[] {
         if (type && url.origin === `https://${host}` && url.searchParams.get('id') === moduleId) { name = anchor.querySelector('.instancename') ?? anchor; break; }
         type = undefined;
       }
+      // Moodle gives the reason next to a locked item, or on its section. Some themes drop the class, but never link the item.
+      const locked = [...(item.closest('li[id^="section-"], section[id^="section-"]') ?? item).querySelectorAll('.availabilityinfo, [data-region="availabilityinfo"]')]
+        .some(node => { const owner = node.closest('li[id^="module-"]'); return (!owner || owner === item) && LOCK_NOTICE.test(node.textContent); })
+        || (!type && /not available unless/i.test(item.textContent));
+      if (locked) {
+        type = MATERIAL_TYPES.find(module => item.classList.contains(`modtype_${module}`));
+        if (type) found.set(moduleId, {moduleId, type, title: (item.querySelector('.instancename')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || 'Locked item', locked});
+        continue;
+      }
       // A folder shown open and a text block with a file have no link of their own.
-      if (!type && item.classList.contains('modtype_folder')) { type = 'folder'; name = item.querySelector('.instancename, .fp-filename') ?? undefined; }
+      if (!type && item.classList.contains('modtype_folder') && item.querySelector('.fp-filename, a[href*="/pluginfile.php/"]')) { type = 'folder'; name = item.querySelector('.instancename, .fp-filename') ?? undefined; }
       if (!type && item.classList.contains('modtype_label')) { type = 'label'; name = links.find(({anchor, url}) => /^https?:$/.test(url.protocol) && anchor.textContent.trim())?.anchor; }
       if (!type || !name) continue;
       const label = name.cloneNode(true) as typeof item;
