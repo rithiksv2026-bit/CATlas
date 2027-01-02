@@ -74,16 +74,10 @@
     }
   ],
   "schedules": {
-    "daily-academic-sync": {
+    "daily-reminder-sweep": {
       "schedule": "0 0 * * *",
       "timezone": "Asia/Kolkata",
       "path": "/api/internal/daily-sync",
-      "requestMethod": "GET"
-    },
-    "academic-freshness-check": {
-      "schedule": "*/30 * * * *",
-      "timezone": "Asia/Kolkata",
-      "path": "/api/internal/academic-freshness",
       "requestMethod": "GET"
     }
   }

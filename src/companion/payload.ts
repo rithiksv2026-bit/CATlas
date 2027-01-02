@@ -5,7 +5,7 @@ import {computeMaterialHash} from '../domain/crypto.js';
 import type {AcademicSource, CompanionCalendar, CompanionEvent, CompanionUpload} from './types.js';
 
 /**
- * Strict intake for data read by the browser extension.
+ * Strict intake for data read by the phone bookmark.
  * The upload is untrusted: unknown fields are dropped, every kept field is type, length and format checked,
  * and links may only point at the portal that they came from.
  */

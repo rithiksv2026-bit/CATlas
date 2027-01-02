@@ -13,13 +13,12 @@ export type SyncSource = 'all' | 'vtop' | 'lms' | 'vitol';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'auth_required';
 export interface SyncJob {
   id: string; owner: string; session_id: string; source: SyncSource; semester: string | null;
-  status: JobStatus; attempts: number; lease_id: string | null; daily_day: string | null;
+  status: JobStatus; attempts: number; lease_id: string | null;
   results?: SourceSyncResults | null;
   message: string | null; dispatched_at: Date | null;
   queueWaitMs?: number;
-  automatic?: boolean;
 }
-type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message' | 'results' | 'automatic'>;
+type SyncJobSummary = Pick<SyncJob, 'id' | 'source' | 'status' | 'message' | 'results'>;
 
 export interface StoredSession<T> {state: T; revision: number; expiresAt: number;}
 const activeStates = "('queued','running')";
@@ -230,7 +229,7 @@ export class SharedStorage {
       daily_enabled:boolean | null; job:SyncJobSummary | null;
     }>(`SELECT s.payload, s.revision, s.expires_at, u.snapshot, u.daily_enabled,
           CASE WHEN j.id IS NOT NULL THEN
-            jsonb_build_object('id',j.id,'source',j.source,'status',j.status,'message',j.message,'automatic',(j.automatic OR j.daily_day IS NOT NULL))
+            jsonb_build_object('id',j.id,'source',j.source,'status',j.status,'message',j.message)
           END AS job
         FROM catalyst_sessions s
         LEFT JOIN catalyst_students u ON u.owner=s.owner
@@ -254,8 +253,8 @@ export class SharedStorage {
     if(!owner.rows[0])return undefined;
     await this.recoverAbandonedJobs(owner.rows[0].owner);
     const {rows} = await this.pool.query<{
-      id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null; results:SourceSyncResults | null; automatic?:boolean;
-    }>(`SELECT j.id, j.source, j.status, j.message, j.results, (j.automatic OR j.daily_day IS NOT NULL) AS automatic
+      id:string | null; source:SyncJobSummary['source']; status:SyncJobSummary['status']; message:string | null; results:SourceSyncResults | null;
+    }>(`SELECT j.id, j.source, j.status, j.message, j.results
         FROM catalyst_sessions s
         LEFT JOIN catalyst_jobs j ON j.id=$2 AND j.owner=s.owner
         WHERE s.id=$1 AND s.expires_at>now()`, [sessionId, jobId]);
@@ -399,34 +398,19 @@ export class SharedStorage {
     await this.pool.query("UPDATE catalyst_jobs SET status='failed', message='Sync expired. Try again.', lease_id=NULL, lease_until=NULL, updated_at=now() WHERE owner=$1 AND ((status='running' AND (lease_until IS NULL OR lease_until <= now())) OR (status='queued' AND updated_at < now()-interval '15 minutes'))",[owner]);
   }
 
-  async reserveJob(owner: string, sessionId: string, source: SyncSource, semester?: string, dailyDay?: string) {
+  async reserveJob(owner: string, sessionId: string, source: SyncSource, semester?: string) {
     await this.ready();
     return this.transaction(async client => {
       // Recover abandoned jobs without allowing a second worker to commit stale writes.
       await client.query("UPDATE catalyst_jobs SET status='failed', message='Sync expired. Try again.', updated_at=now() WHERE owner=$1 AND ((status='running' AND (lease_until IS NULL OR lease_until <= now())) OR (status='queued' AND updated_at < now() - interval '15 minutes'))", [owner]);
       const {rows} = await client.query<SyncJob>(
-        "INSERT INTO catalyst_jobs (id,owner,session_id,source,semester,status,daily_day) VALUES ($1,$2,$3,$4,$5,'queued',$6) ON CONFLICT DO NOTHING RETURNING *",
-        [randomUUID(), owner, sessionId, source, semester ?? null, dailyDay ?? null]);
+        "INSERT INTO catalyst_jobs (id,owner,session_id,source,semester,status) VALUES ($1,$2,$3,$4,$5,'queued') ON CONFLICT DO NOTHING RETURNING *",
+        [randomUUID(), owner, sessionId, source, semester ?? null]);
       if (rows[0]) return rows[0];
       const existing = await client.query<SyncJob>(
-        'SELECT * FROM catalyst_jobs WHERE owner=$1 AND (status IN ' + activeStates + ' OR daily_day=$2) ORDER BY updated_at DESC LIMIT 1',
-        [owner, dailyDay ?? null]);
+        'SELECT * FROM catalyst_jobs WHERE owner=$1 AND status IN ' + activeStates + ' ORDER BY updated_at DESC LIMIT 1',
+        [owner]);
       return existing.rows[0];
-    });
-  }
-
-  async reserveAutomaticJob(owner:string,sessionId:string) {
-    await this.ready();
-    await this.recoverAbandonedJobs(owner);
-    return this.transaction(async client=>{
-      const {rows}=await client.query<{daily_enabled:boolean}>('SELECT daily_enabled FROM catalyst_students WHERE owner=$1 FOR UPDATE',[owner]);
-      if(!rows[0]?.daily_enabled)return undefined;
-      const result=await client.query<SyncJob>(`INSERT INTO catalyst_jobs (id,owner,session_id,source,status,automatic)
-        SELECT $1,$2,$3,'all','queued',true
-        WHERE EXISTS (SELECT 1 FROM catalyst_sessions WHERE id=$3 AND owner=$2 AND expires_at>now())
-          AND NOT EXISTS (SELECT 1 FROM catalyst_jobs WHERE owner=$2 AND (status IN ('queued','running') OR updated_at>now()-interval '30 minutes'))
-        ON CONFLICT DO NOTHING RETURNING *`,[randomUUID(),owner,sessionId]);
-      return result.rows[0];
     });
   }
 
@@ -454,13 +438,6 @@ export class SharedStorage {
   async markDispatched(id:string) {
     await this.ready();
     await this.pool.query('UPDATE catalyst_jobs SET dispatched_at=now() WHERE id=$1 AND dispatched_at IS NULL', [id]);
-  }
-
-  async pendingDailyDispatch(day:string) {
-    await this.ready();
-    const {rows} = await this.pool.query<SyncJob>(
-      "SELECT * FROM catalyst_jobs WHERE daily_day=$1 AND status='queued' AND dispatched_at IS NULL ORDER BY updated_at LIMIT 100", [day]);
-    return rows;
   }
 
   async claimJob(id: string): Promise<SyncJob | 'busy' | undefined> {
@@ -512,29 +489,6 @@ export class SharedStorage {
         [job.id, status, message, update?.results ? JSON.stringify(update.results) : null]);
       return status === 'queued';
     });
-  }
-
-  async academicFreshnessBatch(limit:number) {
-    await this.ready();
-    const {rows}=await this.pool.query<{owner:string;id:string}>(`WITH latest_session AS (
-      SELECT DISTINCT ON (owner) owner,id FROM catalyst_sessions WHERE expires_at>now() ORDER BY owner,expires_at DESC
-    ) SELECT s.owner,s.id FROM latest_session s JOIN catalyst_students u ON u.owner=s.owner
-      LEFT JOIN LATERAL (SELECT status,updated_at FROM catalyst_jobs WHERE owner=s.owner ORDER BY updated_at DESC LIMIT 1) j ON true
-      WHERE u.daily_enabled AND EXISTS (SELECT 1 FROM catalyst_exam_push p WHERE p.owner=s.owner AND p.academic_enabled)
-        AND (j.updated_at IS NULL OR j.updated_at<=now()-interval '30 minutes')
-        AND (j.status IS NULL OR j.status<>'auth_required')
-        AND NOT EXISTS (SELECT 1 FROM catalyst_jobs active WHERE active.owner=s.owner AND active.status IN ('queued','running'))
-      ORDER BY j.updated_at NULLS FIRST,s.owner LIMIT $1`,[Math.min(40,Math.max(1,Math.trunc(limit)))]);
-    return rows;
-  }
-
-  async dailyBatch(day: string) {
-    await this.ready();
-    const {rows} = await this.pool.query<{owner:string;id:string}>(
-      'SELECT DISTINCT ON (s.owner) s.owner, s.id FROM catalyst_sessions s JOIN catalyst_students u ON u.owner=s.owner ' +
-      'WHERE u.daily_enabled AND s.expires_at > now() AND NOT EXISTS (SELECT 1 FROM catalyst_jobs j WHERE j.owner=s.owner ' +
-      'AND (j.daily_day=$1 OR j.status IN ' + activeStates + ')) ORDER BY s.owner,s.expires_at DESC LIMIT 100', [day]);
-    return rows;
   }
 
   async sweepExpired() {

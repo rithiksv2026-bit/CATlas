@@ -4,7 +4,7 @@ import type {AcademicSource} from '../connectors/syncResult.js';
 
 export type {AcademicSource};
 
-/** Fields the extension may send for an event. Everything else is derived by the server. */
+/** Fields the phone bookmark may send for an event. Everything else is derived by the server. */
 export type CompanionEvent = Pick<CanonicalEvent,
   'sourceEventId' | 'kind' | 'title' | 'courseCode' | 'courseTitle' | 'faculty' | 'submissionUrl' | 'classId' | 'slot' |
   'semesterVerification' | 'calendarDate' | 'semesterId' | 'examSession' | 'startsOn' | 'startsAt' | 'endsAt' |

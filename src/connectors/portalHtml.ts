@@ -1,7 +1,7 @@
 import { Window } from 'happy-dom';
 
 /**
- * Portal markup helpers shared by the server and the browser extension.
+ * Portal markup helpers shared by the server and the phone bookmark.
  * Nothing here may import Node modules.
  */
 

@@ -28,7 +28,7 @@ import {failedSource, sourceResult, summarizeSources} from './connectors/syncRes
 import type {AcademicSource, SourceSyncResults} from './connectors/syncResult.js';
 import {readPageRoute} from './pageRoute.js';
 import {MemoryCompanionStore} from './companion/store.js';
-import {COOKIELESS_PATHS, ingestBody, registerCompanionRoutes, workspaceTag} from './companion/routes.js';
+import {COOKIELESS_PATHS, ingestBody, registerCompanionRoutes} from './companion/routes.js';
 import type {CompanionSourceState} from './companion/types.js';
 import {settlePortalWork} from './domain/courseLearning.js';
 import {registerLearningRoutes} from './learning/routes.js';
@@ -282,14 +282,14 @@ function moodleStatus(report: ReturnType<LmsConnector['getStatusReport']>, semes
   return {...checked, status: checked.lastErrorMessage ? checked.status : report.isConfigured ? 'connected' : 'unconfigured', matchedCourses: undefined, itemsDetected: 0};
 }
 
-/** The newest VTOP timetable from any connection. Older saved accounts only have it in the extension's upload or the session. */
+/** The newest VTOP timetable from any connection. Older saved accounts only have it in the phone bookmark's upload or the session. */
 function currentTimetable(data: AcademicEventRepository, owner: string, session?: AppSession): VerifiedTimetable | undefined {
   const {vtop} = data.companionState(owner);
   return data.learningState(owner).timetable ?? (vtop?.semesterId && vtop.registrations?.length
     ? {semesterId:vtop.semesterId, registrations:vtop.registrations, semesterLabel:vtop.semesters?.find(item=>item.id===vtop.semesterId)?.label}
     : session && getConnectors(session).vtop.getVerifiedTimetable());
 }
-/** Only right after VTOP was read. A session keeps its last timetable, and the extension may have read a newer one since. */
+/** Only right after VTOP was read. A session keeps its last timetable, and the phone bookmark may have read a newer one since. */
 function rememberTimetable(data: AcademicEventRepository, session: AppSession) {
   const timetable = getConnectors(session).vtop.getVerifiedTimetable();
   if (timetable) data.setTimetable(session.user.studentId, timetable);
@@ -363,7 +363,7 @@ function personalHealth(session: AppSession, data = repository, reports = person
 // Same-origin defense in depth for cookie-authenticated modifying endpoints.
 app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
   res.setHeader('Cache-Control', 'no-store');
-  // The extension sends its own device token and no cookie, so there is no ambient authority to forge.
+  // The phone bookmark sends its own device token and no cookie, so there is no ambient authority to forge.
   if (COOKIELESS_PATHS.has(req.path)) return next();
   if (req.get('sec-fetch-site') === 'cross-site') return res.status(403).json({success:false,error:'CROSS_ORIGIN_DENIED'});
   if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) return next();
@@ -551,7 +551,6 @@ app.get(['/api/workspace','/api/v1/workspace'], handleAsync(async (req: Request,
   const statusReports = personalSourceStatus(session,data,events);
   res.json({
     user:{...session.user,vtopConnected:statusReports.vtop.isConfigured},
-    workspaceTag:workspaceTag(session.user.studentId),
     expiresAt,
     events,
     review, courseRules:rules, studyPlans:plans, timetable:currentTimetable(data,session.user.studentId,session) ?? null,
@@ -955,9 +954,8 @@ const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const dailyAllowed = () => process.env.CATALYST_ALLOW_DAILY_SYNC === 'true';
 const academicSources = ['vtop','lms','vitol'] as const;
 const requestedSources = (source:SyncSource): readonly AcademicSource[] => source === 'all' ? academicSources : [source];
-const publicJob = (job: Pick<SyncJob,'id'|'source'|'status'|'message'|'results'|'automatic'> & {daily_day?:string|null}) => ({
+const publicJob = (job: Pick<SyncJob,'id'|'source'|'status'|'message'|'results'>) => ({
   id:job.id,source:job.source,status:job.status,message:job.message,
-  ...((job.automatic||job.daily_day)?{automatic:true}:{}),
   results: job.status === 'queued' || job.status === 'running'
     ? Object.fromEntries(requestedSources(job.source).map(source => [source,{state:job.status}]))
     : job.results,
@@ -991,8 +989,7 @@ function scheduleLocalJob(id: string) {
 }
 
 async function performSync(session:AppSession, source:SyncSource, semesterId:string|undefined,
-  stillAuthorized:()=>boolean|Promise<boolean>, accept:(source:Exclude<SyncSource,'all'>, events:CanonicalEvent[], partial:boolean)=>void,
-  existingSessionsOnly = false, frequent = false) {
+  stillAuthorized:()=>boolean|Promise<boolean>, accept:(source:Exclude<SyncSource,'all'>, events:CanonicalEvent[], partial:boolean)=>void) {
   const connectors = getConnectors(session);
   const deadlineAt = Date.now() + 245_000;
   const credentialCache: {page?: Promise<string>; deadlineAt: number} = {deadlineAt};
@@ -1015,31 +1012,16 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       };
       timeout();
       const current = connectors[key].getSession();
-      const report=connectors[key].getStatusReport();
-      // Frequent checks prioritize LMS/VITOL. A recent VTOP sync avoids repeating
-      // full exam, registration and academic-calendar requests every half hour.
-      if(frequent&&key==='vtop'&&current&&report.status==='live_synced'&&report.lastSuccessfulSyncAt&&Date.now()-Date.parse(report.lastSuccessfulSyncAt)<4*3600000)continue;
-      const vtopReport=connectors.vtop.getStatusReport();
-      const canRecover=key!=='vtop' && !!connectors.vtop.getSession() && vtopReport.status!=='auth_required' && !(vtopReport.retryAfterAt && vtopReport.retryAfterAt>Date.now()) && !(report.retryAfterAt && report.retryAfterAt>Date.now()) && (report.credentialsVerified||!!report.lastSuccessfulSyncAt) && (current||report.status==='auth_required');
-      if(existingSessionsOnly&&report.retryAfterAt&&report.retryAfterAt>Date.now()){
-        results[key]=failedSource('RATE_LIMITED',new Date().toISOString());failures[key]='RATE_LIMITED';continue;
-      }
-      if (existingSessionsOnly && !current && !canRecover) {
-        results[key] = {state:'not_connected'};
-        failures[key]='AUTH_EXPIRED';
-        continue;
-      }
       const connectFromVtop = async (portal:'lms'|'vitol') => {
         dependency = 'vtop';
         const account = await connectors.vtop.fetchPortalAccount(portal, undefined, credentialCache);
-        if(existingSessionsOnly && portal==='vitol' && report.host && account.host!==report.host)throw new PortalCredentialError('AUTH_EXPIRED','VITOL account has changed. Confirm the published account in Sources.');
         if (!await stillAuthorized()) throw new PortalCredentialError('AUTH_EXPIRED','Application session expired.');
         dependency = undefined;
         await connectors[portal].authenticatePublished(account,timeout());
         if (portal === 'vitol') session.vitolSessionSemester = connectors.vtop.getVerifiedTimetable()?.semesterId;
       };
       if (key !== 'vtop' && !current) await connectFromVtop(key);
-      // VTOP may have been read by the extension or the phone bookmark instead of this server.
+      // VTOP may have been read by the phone bookmark instead of this server.
       const known: VerifiedTimetable | undefined = key === 'vtop' ? undefined : (timetableRead && connectors.vtop.getVerifiedTimetable())
         || currentTimetable(await studentRepository(session), session.user.studentId, session);
       const timetable = key === 'vitol' && session.vitolSessionSemester && session.vitolSessionSemester !== known?.semesterId ? undefined : known;
@@ -1049,7 +1031,7 @@ async function performSync(session:AppSession, source:SyncSource, semesterId:str
       let result = key === 'vtop'
         ? await connectors.vtop.sync({...options,deadlineAt:Math.min(deadlineAt,Date.now()+65_000)})
         : await connectors[key].sync(options);
-      if ((!existingSessionsOnly||canRecover) && key !== 'vtop' && current && !result.success && result.errorClassification === 'AUTH_EXPIRED') {
+      if (key !== 'vtop' && current && !result.success && result.errorClassification === 'AUTH_EXPIRED') {
         await connectFromVtop(key);
         const renewedTimetable = key === 'vitol' ? connectors.vtop.getVerifiedTimetable() : timetable;
         result = await connectors[key].sync({...options,timetable:renewedTimetable});
@@ -1111,20 +1093,16 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     await store.finishJob(job,'auth_required','Sign in again to sync.');
     return;
   }
-  if ((job.daily_day||job.automatic) && (!dailyAllowed() || !await store.dailyEnabled(job.owner))) {
-    await store.finishJob(job,'failed','Daily sync is turned off.');
-    return;
-  }
   const session = restoreSession('',saved.state,saved.revision);
   const priorReports=personalSourceStatus(session);
   const accepted: Array<{source:Exclude<SyncSource,'all'>; events:CanonicalEvent[]; partial:boolean}> = [];
   const syncStarted = performance.now();
   const result = await performSync(session,job.source,job.semester ?? undefined,
     ()=>store.isSessionCurrent(job.session_id,saved.revision),
-    (source,events,partial)=>accepted.push({source,events,partial}),!!(job.daily_day||job.automatic),!!job.automatic);
+    (source,events,partial)=>accepted.push({source,events,partial}));
   if (process.env.VERCEL === '1') {
     console.info(JSON.stringify({
-      event:'sync_attempt', source:job.source, daily:!!job.daily_day, automatic:!!job.automatic, queueWaitMs:job.queueWaitMs,
+      event:'sync_attempt', source:job.source, queueWaitMs:job.queueWaitMs,
       durationMs:Math.round(performance.now()-syncStarted),
       failures:result?.failures ?? {}, sessionChanged:!result,
     }));
@@ -1134,11 +1112,7 @@ async function syncClaimedJob(store: SharedStorage, job: SyncJob) {
     return;
   }
   const codes = Object.values(result.failures);
-  // A frequent job can intentionally skip a recently synced VTOP session.
-  // Missing Moodle sessions must not mark the whole account auth-required if
-  // another usable portal session remains; that would stop background discovery.
-  const anyUsablePortal=academicSources.some(source=>{const connector=getConnectors(session)[source];return !!connector.getSession()&&connector.getStatusReport().status!=='auth_required';});
-  const authRequired = codes.length > 0 && codes.every(code=>code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED') && (!job.automatic||!anyUsablePortal);
+  const authRequired = codes.length > 0 && codes.every(code=>code === 'AUTH_EXPIRED' || code === 'CAPTCHA_REQUIRED');
   const retry = !result.successes && codes.length > 0 && job.attempts < 3 &&
     codes.every(code=>['NETWORK_TIMEOUT','UPSTREAM_5XX'].includes(code));
   const status = retry ? 'queued' : result.successes ? 'succeeded' : authRequired ? 'auth_required' : 'failed';
@@ -1176,7 +1150,7 @@ app.post(['/api/sources/sync','/api/v1/sync'], handleAsync(async (req: Request, 
   if (semesterId !== undefined && (!['vtop','all'].includes(source) || typeof semesterId !== 'string' || !/^CH\d{8,}$/.test(semesterId))) {
     return res.status(400).json({success:false,error:'INVALID_SEMESTER'});
   }
-  // What the laptop's extension reads leaves no portal session here, so another device has to sign in itself.
+  // What the phone bookmark reads leaves no portal session here, so another device has to sign in itself.
   if (session.user.workspace && !getConnectors(session).vtop.getSession() && !requestedSources(source).some(key=>getConnectors(session)[key].getSession())) {
     return res.status(409).json({success:false,error:'NO_DIRECT_CONNECTION',
       message:source==='lms' || source==='vitol' ? `Connect ${source.toUpperCase()} with your password first.` : 'Sign in to VTOP to sync on this device.'});
@@ -1220,24 +1194,6 @@ app.get(['/api/sources/sync/:id','/api/v1/sync/:id'], handleAsync(async (req,res
   return res.json({success:true,job:publicJob(status.job)});
 }));
 
-app.post('/api/sources/refresh-if-stale',handleAsync(async(req,res)=>{
-  const session=await requireSession(req,res);
-  if(!session)return;
-  const store=sharedStorage();
-  if(!store||!dailyAllowed())return res.status(200).json({scheduled:false});
-  const connectors=getConnectors(session);
-  const ready=academicSources.some(source=>{
-    const report=connectors[source].getStatusReport();
-    return !!connectors[source].getSession()&&report.status!=='auth_required'&&!(report.retryAfterAt&&report.retryAfterAt>Date.now());
-  });
-  if(!ready)return res.json({scheduled:false});
-  const job=await store.reserveAutomaticJob(session.user.studentId,sessionKey(session.token));
-  if(!job)return res.json({scheduled:false});
-  const result=await enqueue(job);
-  if(!result.queued){if(result.sendFailed)await store.failUndispatchedJob(job.id).catch(()=>{});return res.status(503).json({scheduled:false});}
-  return res.status(202).json({scheduled:true,job:publicJob(job)});
-}));
-
 app.get('/api/sources/daily-sync', handleAsync(async (req,res) => {
   const session = await requireSession(req,res);
   if (!session) return;
@@ -1267,100 +1223,9 @@ app.get('/api/internal/daily-sync', handleAsync(async (req,res) => {
   await store.sweepExpired();
   await store.companion.sweep().catch(()=>console.error(JSON.stringify({event:'companion_sweep_failed',day:new Date().toISOString().slice(0,10)})));
   const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  // Reminders and the academic sync are independent: an outage of one must not cancel the other for the day.
   await queueExamPushSweep('',day).catch(()=>console.error(JSON.stringify({event:'exam_push_sweep_failed',day})));
-  if (!dailyAllowed()) return res.json({queued:0,enabled:false});
-  if (process.env.VERCEL === '1') {
-    await send(queueTopic,{daily:day},{idempotencyKey:'daily-' + day});
-    console.info(JSON.stringify({event:'daily_sync_triggered',day}));
-    return res.status(202).json({scheduled:true});
-  }
-  const counts = await scheduleDailyBatches(day);
-  return res.status(counts.failed ? 503 : 200).json(counts);
+  return res.json({success:true});
 }));
-
-// Bounded, oldest-first scheduled dispatch. The same database lease and
-// cooldown are shared with foreground checks, so multiple triggers cannot
-// continuously poll one student or bypass portal rate limits.
-async function scheduleAcademicFreshness() {
-  const store=sharedStorage();
-  if(!store||!dailyAllowed())return {queued:0,failed:0};
-  const configured=Number(process.env.CATALYST_FRESHNESS_BATCH_SIZE??'8');
-  const limit=Number.isFinite(configured)?Math.min(40,Math.max(1,Math.trunc(configured))):8;
-  const targets=await store.academicFreshnessBatch(limit);
-  let queued=0,failed=0;
-  for(const target of targets){
-    const job=await store.reserveAutomaticJob(target.owner,target.id);
-    if(!job)continue;
-    const result=await enqueue(job);
-    if(result.queued)queued++;
-    else{failed++;if(result.sendFailed)await store.failUndispatchedJob(job.id).catch(()=>{});}
-  }
-  return {queued,failed};
-}
-
-app.get('/api/internal/academic-freshness',handleAsync(async(req,res)=>{
-  const secret=process.env.CRON_SECRET;
-  const header=req.get('authorization')||'';
-  if(!secret||!crypto.timingSafeEqual(Buffer.from(sessionKey(header)),Buffer.from(sessionKey('Bearer '+secret))))return res.status(401).end();
-  if(!dailyAllowed()||process.env.CATALYST_DISABLE_FREQUENT_SYNC==='true')return res.json({scheduled:false});
-  const slot=Math.floor(Date.now()/1800000);
-  if(process.env.VERCEL==='1'){
-    await send(queueTopic,{freshness:slot},{idempotencyKey:'academic-freshness-'+slot,retentionSeconds:1800});
-    return res.status(202).json({scheduled:true});
-  }
-  const result=await scheduleAcademicFreshness();
-  return res.status(result.failed?503:200).json(result);
-}));
-
-async function scheduleDailyBatches(day:string) {
-  const store = sharedStorage()!;
-  let queued = 0;
-  let failed = 0;
-  const pending = await store.pendingDailyDispatch(day);
-  for (let start = 0; start < pending.length; start += 10) {
-    const results = await Promise.all(pending.slice(start,start+10).map(enqueue));
-    queued += results.filter(r => r.queued).length;
-    failed += results.filter(r => !r.queued).length;
-  }
-  if (failed) return {queued,failed};
-  for (let batch = 0; batch < 10; batch++) {
-    const targets = await store.dailyBatch(day);
-    if (!targets.length) break;
-    for (let start = 0; start < targets.length; start += 10) {
-      const results = await Promise.all(targets.slice(start,start+10).map(async ({owner,id})=>{
-        const job = await store.reserveJob(owner,id,'all',undefined,day);
-        if (!job) return 'failed';
-        if (job.status !== 'queued') return 'skipped';
-        return (await enqueue(job)).queued ? 'queued' : 'failed';
-      }));
-      queued += results.filter(result=>result==='queued').length;
-      failed += results.filter(result=>result==='failed').length;
-    }
-    if (failed || targets.length < 100) break;
-    if (batch === 9 && process.env.VERCEL === '1') await send(queueTopic,{daily:day},{delaySeconds:1});
-  }
-  return {queued,failed};
-}
-
-export async function runSyncMessage(payload:unknown) {
-  const freshness=(payload as {freshness?:unknown}|null)?.freshness;
-  if(freshness!==undefined){
-    if(typeof freshness==='number'&&Number.isInteger(freshness)&&freshness<=Math.floor(Date.now()/1800000)&&freshness>=Math.floor(Date.now()/1800000)-1&&dailyAllowed()&&process.env.CATALYST_DISABLE_FREQUENT_SYNC!=='true'){
-      const result=await scheduleAcademicFreshness();
-      console.info(JSON.stringify({event:'academic_freshness_dispatch',...result}));
-      if(result.failed)throw new Error('Some academic freshness jobs could not be queued.');
-    }
-    return;
-  }
-  const value = (payload as {daily?:unknown} | null)?.daily;
-  if (value === undefined) return runQueuedSync(payload);
-  if (dailyAllowed() && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const result = await scheduleDailyBatches(value);
-    if (process.env.VERCEL === '1') console.info(JSON.stringify({event:'daily_sync_dispatch',day:value,...result}));
-    if (result.failed) throw new Error('Some daily sync jobs could not be queued.');
-  }
-}
 
 app.get('/api/exam-push',handleAsync(async(req,res)=>{
   if (!await requireSession(req,res)) return;
@@ -1549,7 +1414,6 @@ app.post('/api/sources/lms/connect',handleAsync(async (req,res)=>{
     undefined,
     ()=>appSessions.get(session.token)===session,
     (key,events,partial)=>detector.processBatch(key,events,partial,false),
-    true,
   );
   if(!result || appSessions.get(session.token)!==session)
     return res.status(401).json({success:false,error:'AUTH_REQUIRED'});

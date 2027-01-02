@@ -8,10 +8,10 @@
     "dev": "concurrently -k -p \"[{name}]\" -n \"SERVER,CLIENT\" -c \"cyan,magenta\" \"tsx watch src/server.ts\" \"vite\"",
     "dev:server": "tsx watch src/server.ts",
     "dev:ui": "vite",
-    "build": "npm run build:extension && vite build && tsc",
+    "build": "npm run build:bookmark && vite build && tsc",
     "build:ui": "vite build",
     "build:server": "tsc",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.vercel.json && tsc -p extension/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.vercel.json && tsc -p bookmark/tsconfig.json",
     "test": "vitest run",
     "start": "tsx src/server.ts",
     "db:import": "tsx scripts/import-repository.ts",
@@ -19,8 +19,7 @@
     "test:connectors": "npm run build:server && node scripts/connector-regression.mjs && node scripts/api-regression.mjs",
     "api:build": "tsc",
     "api:start": "node --env-file-if-exists=.env dist/server.js",
-    "build:extension": "node scripts/build-extension.mjs",
-    "test:extension": "npm run build && python3 tests/e2e/extension_e2e.py"
+    "build:bookmark": "node scripts/build-bookmark.mjs"
   },
   "dependencies": {
     "@fontsource-variable/mona-sans": "^6.0.2",
@@ -45,7 +44,6 @@
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/chrome": "^0.3.10",
     "@types/express": "^5.0.0",
     "@types/node": "^22.13.4",
     "@types/pg": "^8.23.1",

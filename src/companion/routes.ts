@@ -1,4 +1,4 @@
-import {createHash, randomBytes} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
 import express, {type Express, type Request, type RequestHandler, type Response} from 'express';
 import type {AppSession, AppUser} from '../server.js';
 import type {CanonicalEvent} from '../domain/types.js';
@@ -9,8 +9,6 @@ import {readUpload, toCanonicalEvents, UploadError} from './payload.js';
 import type {VerifiedTimetable} from '../connectors/types.js';
 import type {CompanionSourceState, CompanionUpload} from './types.js';
 
-/** Lets the site see that this browser's extension belongs to another workspace, without naming its student. */
-export const workspaceTag = (owner: string) => createHash('sha256').update('workspace:' + owner).digest('hex').slice(0, 24);
 export interface CompanionDeps {
   store(): CompanionStore;
   handleAsync(handler: (req: Request, res: Response) => Promise<unknown>): RequestHandler;
@@ -25,8 +23,8 @@ export interface CompanionDeps {
 }
 
 const MINUTE = 60_000;
-/** These two paths authenticate with a one-time code or a device token, never with a cookie. */
-export const COOKIELESS_PATHS = new Set(['/v1/companion/claim', '/v1/companion/ingest', '/v1/companion/unlink', '/v1/companion/context']);
+/** These paths authenticate with a device token, never with a cookie. */
+export const COOKIELESS_PATHS = new Set(['/v1/companion/ingest', '/v1/companion/context']);
 
 /** The phone bookmark runs on these pages. They may send a device token to two paths, and never a cookie. */
 const PORTAL_ORIGIN = /^https:\/\/(?:vtopcc|lms|vitolcc[12]?)\.vit\.ac\.in$/;
@@ -90,31 +88,10 @@ export function registerCompanionRoutes(app: Express, deps: CompanionDeps) {
   app.post('/api/v1/companion/pairing', handleAsync(async (req, res) => {
     const session = await requireSession(req, res);
     if (!session) return;
-    const kind = req.body?.kind;
-    if (kind !== 'extension' && kind !== 'phone') return res.status(400).json({success: false, error: 'INVALID_KIND'});
     if (!await deps.store().allow('pairing', session.user.studentId, 20, 10 * MINUTE)) return tooMany(res);
     const code = newPairingCode();
-    await deps.store().putPairing(code, {owner: session.user.studentId, user: {...session.user, vtopConnected: false}, kind});
+    await deps.store().putPairing(code, {owner: session.user.studentId, user: {...session.user, vtopConnected: false}});
     return res.status(201).json({success: true, code, expiresAt: Date.now() + PAIRING_TTL_MS});
-  }));
-
-  app.post('/api/v1/companion/claim', handleAsync(async (req, res) => {
-    if (!await deps.store().allow('claim', address(req), 120, 10 * MINUTE)) return tooMany(res);
-    const code = readPairingCode(req.body?.code);
-    const pairing = code ? await deps.store().takePairing(code, 'extension') : undefined;
-    if (!pairing) return res.status(410).json({success: false, error: 'CODE_EXPIRED', message: 'That code has expired or was already used. Get a new one in CATlas.'});
-    const label = /^[\w .()/-]{1,60}$/.test(String(req.body?.label ?? '')) ? String(req.body.label) : 'Browser';
-    const token = newDeviceToken();
-    if (!await deps.store().addDevice(token, pairing.owner, label)) {
-      return res.status(409).json({success: false, error: 'DEVICE_LIMIT', message: 'Ten browsers are already linked. Remove one in CATlas first.'});
-    }
-    return res.status(201).json({success: true, token, workspace: workspaceTag(pairing.owner)});
-  }));
-
-  app.post('/api/v1/companion/unlink', handleAsync(async (req, res) => {
-    const token = bearer(req);
-    if (token) await deps.store().removeDeviceByToken(token);
-    return res.json({success: true});
   }));
 
   app.post('/api/v1/companion/ingest', handleAsync(async (req, res) => {
@@ -167,7 +144,7 @@ export function registerCompanionRoutes(app: Express, deps: CompanionDeps) {
   app.post('/api/v1/companion/link', handleAsync(async (req, res) => {
     if (!await deps.store().allow('claim', address(req), 120, 10 * MINUTE)) return tooMany(res);
     const code = readPairingCode(req.body?.code);
-    const pairing = code ? await deps.store().takePairing(code, 'phone') : undefined;
+    const pairing = code ? await deps.store().takePairing(code) : undefined;
     if (!pairing) return res.status(410).json({success: false, error: 'CODE_EXPIRED', message: 'That code has expired or was already used. Get a new one on your laptop.'});
     if (!await deps.startSession(req, res, pairing.user)) return res.status(409).json({success: false, error: 'SESSION_CHANGED', message: 'Refresh the page and try again.'});
     return res.json({success: true});

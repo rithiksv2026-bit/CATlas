@@ -181,7 +181,7 @@ export function SourcesScreen({onOpenVtop}: {onOpenVtop: (syncAll?: boolean) => 
     {dailySync?.available && <section className="band" aria-label="Daily sync">
       <div className="band-head">
         <h2 id="daily-sync-title">Sync by itself</h2>
-        <p>Every day, and when you open CATlas.</p>
+        <p>Once a day, when you first open CATlas.</p>
       </div>
       <div className="band-body">
         <div className="card">

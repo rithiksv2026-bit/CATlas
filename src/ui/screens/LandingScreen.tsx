@@ -3,7 +3,6 @@ import {Button} from '../components/Button.js';
 import {Runway} from '../components/Runway.js';
 import eye from '../assets/cat-eye.webp';
 import eyeTall from '../assets/cat-eye-tall.webp';
-import {connectInstalled} from '../connect.js';
 import {istDay, upcomingStops} from '../timeline.js';
 import type {CanonicalEvent} from '../types.js';
 
@@ -42,7 +41,7 @@ export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}:
           <p>Exams, deadlines and new uploads from VTOP, LMS and VITOL.</p>
           <div className="actions">
             <Button size="lg" onClick={onOpenLogin}>Sign in with VTOP</Button>
-            <Button size="lg" variant="outline" isLoading={starting} onClick={() => void start()}>{connectInstalled() ? 'Connect with the extension' : 'Start without VTOP'}</Button>
+            <Button size="lg" variant="outline" isLoading={starting} onClick={() => void start()}>Start without VTOP</Button>
           </div>
         </div>
         {invited && <p>Connect first, then CATlas opens the class group from your invite.</p>}

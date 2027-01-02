@@ -35,7 +35,7 @@ describe('CATlas branding assets',()=>{
   it('is always dark, starts without a splash and loads nothing from another site',()=>{
     const html=read('index.html');
     expect(html).toContain('<meta name="color-scheme" content="dark" />');
-    for(const file of ['index.html','src/ui/styles.css','src/ui/context/AppContext.tsx','extension/popup.css'])expect(read(file)).not.toMatch(/prefers-color-scheme|color-scheme: light/);
+    for(const file of ['index.html','src/ui/styles.css','src/ui/context/AppContext.tsx'])expect(read(file)).not.toMatch(/prefers-color-scheme|color-scheme: light/);
     expect(html).not.toMatch(/https?:/);
     expect(html).toContain('<div id="root"></div>');
   });

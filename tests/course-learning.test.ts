@@ -123,8 +123,7 @@ describe('Review choices and study plans over the API', () => {
     headers: {...(body === undefined ? {} : {'Content-Type': 'application/json'}), ...headers}, body: body === undefined ? undefined : JSON.stringify(body)});
   async function student() {
     const Cookie = /catalyst_session=[^;]+/.exec((await call('workspaces', 'POST', {})).headers.get('set-cookie')!)![0];
-    const {code} = await (await call('companion/pairing', 'POST', {kind: 'extension'}, {Cookie})).json();
-    const Authorization = 'Bearer ' + (await (await call('companion/claim', 'POST', {code, label: 'Test'})).json()).token;
+    const Authorization = 'Bearer ' + (await (await call('companion/bookmark', 'POST', {}, {Cookie})).json()).token;
     const upload = (body: object) => call('companion/ingest', 'POST', {v: 1, partial: false, ...body}, {Authorization});
     const state = async () => (await call('workspace', 'GET', undefined, {Cookie})).json();
     return {Cookie, upload, state};

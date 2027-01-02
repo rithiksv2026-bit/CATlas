@@ -4,8 +4,7 @@ import {sha256 as sessionKey} from '../domain/crypto.js';
 import type {AppUser} from '../server.js';
 import type {CompanionDevice} from './types.js';
 
-export type PairingKind = 'extension' | 'phone';
-export interface Pairing {owner: string; user: AppUser; kind: PairingKind}
+export interface Pairing {owner: string; user: AppUser}
 export const PAIRING_TTL_MS = 10 * 60_000;
 const DEVICE_IDLE_DAYS = 180;
 const MAX_DEVICES = 10;
@@ -25,12 +24,11 @@ export const newDeviceToken = () => 'cat_' + randomBytes(32).toString('base64url
 /** Only hashes of codes and tokens are stored, so a database leak cannot be replayed. */
 export interface CompanionStore {
   putPairing(code: string, pairing: Pairing): Promise<void>;
-  takePairing(code: string, kind: PairingKind): Promise<Pairing | undefined>;
+  takePairing(code: string): Promise<Pairing | undefined>;
   addDevice(token: string, owner: string, label: string): Promise<boolean>;
   useDevice(token: string): Promise<{id: string; owner: string} | undefined>;
   devices(owner: string): Promise<CompanionDevice[]>;
   removeDevice(owner: string, id: string): Promise<boolean>;
-  removeDeviceByToken(token: string): Promise<void>;
   /** Count one attempt and report whether it is within the limit. */
   allow(bucket: string, subject: string, max: number, windowMs: number): Promise<boolean>;
   sweep(): Promise<void>;
@@ -45,11 +43,11 @@ export class MemoryCompanionStore implements CompanionStore {
   async putPairing(code: string, pairing: Pairing) {
     this.pairings.set(sessionKey(code), {...pairing, expiresAt: Date.now() + PAIRING_TTL_MS});
   }
-  async takePairing(code: string, kind: PairingKind) {
+  async takePairing(code: string) {
     const id = sessionKey(code), found = this.pairings.get(id);
-    if (!found || found.kind !== kind) return undefined;
+    if (!found) return undefined;
     this.pairings.delete(id);
-    return found.expiresAt > Date.now() ? {owner: found.owner, user: found.user, kind: found.kind} : undefined;
+    return found.expiresAt > Date.now() ? {owner: found.owner, user: found.user} : undefined;
   }
   async addDevice(token: string, owner: string, label: string) {
     if ((await this.devices(owner)).length >= MAX_DEVICES) return false;
@@ -69,7 +67,6 @@ export class MemoryCompanionStore implements CompanionStore {
   async removeDevice(owner: string, id: string) {
     return this.registered.get(id)?.owner === owner && this.registered.delete(id);
   }
-  async removeDeviceByToken(token: string) { this.registered.delete(sessionKey(token)); }
   async allow(bucket: string, subject: string, max: number, windowMs: number) {
     const id = sessionKey(bucket + ':' + subject), now = Date.now(), current = this.attempts.get(id);
     if (!current || current.resetAt <= now) {
@@ -115,17 +112,17 @@ export class PostgresCompanionStore implements CompanionStore {
       throw error;
     } finally { client.release(); }
   }
-  async putPairing(code: string, {owner, user, kind}: Pairing) {
+  async putPairing(code: string, {owner, user}: Pairing) {
     await this.ready();
-    await this.pool.query('INSERT INTO catalyst_pairing (id,owner,kind,account,expires_at) VALUES ($1,$2,$3,$4,$5)',
-      [sessionKey(code), owner, kind, JSON.stringify(user), new Date(Date.now() + PAIRING_TTL_MS)]);
+    await this.pool.query("INSERT INTO catalyst_pairing (id,owner,kind,account,expires_at) VALUES ($1,$2,'phone',$3,$4)",
+      [sessionKey(code), owner, JSON.stringify(user), new Date(Date.now() + PAIRING_TTL_MS)]);
   }
-  async takePairing(code: string, kind: PairingKind) {
+  async takePairing(code: string) {
     await this.ready();
     // One statement, so two simultaneous claims can never both succeed.
     const {rows} = await this.pool.query<{owner: string; account: AppUser}>(
-      'DELETE FROM catalyst_pairing WHERE id=$1 AND kind=$2 AND expires_at>now() RETURNING owner,account', [sessionKey(code), kind]);
-    return rows[0] && {owner: rows[0].owner, user: rows[0].account, kind};
+      "DELETE FROM catalyst_pairing WHERE id=$1 AND kind='phone' AND expires_at>now() RETURNING owner,account", [sessionKey(code)]);
+    return rows[0] && {owner: rows[0].owner, user: rows[0].account};
   }
   async addDevice(token: string, owner: string, label: string) {
     await this.ready();
@@ -150,10 +147,6 @@ export class PostgresCompanionStore implements CompanionStore {
     await this.ready();
     return (await this.pool.query('DELETE FROM catalyst_companion WHERE owner=$1 AND id=$2', [owner, id])).rowCount === 1;
   }
-  async removeDeviceByToken(token: string) {
-    await this.ready();
-    await this.pool.query('DELETE FROM catalyst_companion WHERE id=$1', [sessionKey(token)]);
-  }
   async allow(bucket: string, subject: string, max: number, windowMs: number) {
     await this.ready();
     const {rows} = await this.pool.query<{count: number}>(
@@ -169,7 +162,7 @@ export class PostgresCompanionStore implements CompanionStore {
     await this.pool.query('DELETE FROM catalyst_pairing WHERE expires_at<=now()');
     await this.pool.query('DELETE FROM catalyst_attempts WHERE reset_at<=now()');
     await this.pool.query(`DELETE FROM catalyst_companion WHERE last_seen<=now()-interval '${DEVICE_IDLE_DAYS} days'`);
-    // A private workspace that no browser, phone or extension can open any more is deleted, not archived.
+    // A private workspace that no browser, phone or bookmark can open any more is deleted, not archived.
     await this.pool.query(`DELETE FROM catalyst_students u WHERE left(u.owner,3)='ws_'
       AND NOT EXISTS (SELECT 1 FROM catalyst_sessions s WHERE s.owner=u.owner AND s.expires_at>now())
       AND NOT EXISTS (SELECT 1 FROM catalyst_companion c WHERE c.owner=u.owner)

@@ -11,8 +11,6 @@ references/
 *.log
 .env*
 !.env.example
-extension/dist/
-extension/dist-e2e/
 pwa/catlas-connect.zip
 __pycache__/
 pwa/catlas-reader.js

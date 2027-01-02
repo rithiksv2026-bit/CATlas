@@ -2,38 +2,31 @@
 
 # CATlas
 
-Exam, assignment and quiz tracker for VIT Chennai. A React PWA, an Express/Vercel API and a small browser extension, **CATlas Connect**.
+Exam, assignment and quiz tracker for VIT Chennai. A React PWA and an Express/Vercel API.
 
 ## How portals connect
 
 | Route | Works for | What reaches the CATlas server |
 | --- | --- | --- |
-| **CATlas Connect** (Chrome, Edge, Brave) | VTOP, LMS, VITOL | Dates, venues, seats, course and faculty names. No password, cookie, session key or page HTML |
 | **Direct LMS / VITOL** in Sources | LMS, VITOL, without VTOP | Password in transit only; the portal session is stored encrypted |
 | **Direct VTOP** | VTOP, when it offers a picture CAPTCHA | Password in transit only; the portal session is stored encrypted |
+| **Phone bookmark** | VTOP, LMS, VITOL | Dates, venues, seats, course and faculty names. No password, cookie, session key or page HTML |
 
-VTOP serves either a picture CAPTCHA or Google reCAPTCHA. reCAPTCHA can only be completed on VTOP's own page, so CATlas never tries to answer or avoid it. With the extension, the student signs in there and the extension reads the pages that the student can already see.
+VTOP serves either a picture CAPTCHA or Google reCAPTCHA. reCAPTCHA can only be completed on VTOP's own page, so CATlas never tries to answer or avoid it. The sign-in window reopens VTOP's page up to 15 times until the picture CAPTCHA appears.
 
-### CATlas Connect
+### Daily sync
 
-- Source in `extension/`. It is built from the same parsers as the server; only the network layer differs (`extension/src/shims/`).
-- `npm run build:extension` writes `extension/dist` (load it unpacked) and `pwa/catlas-connect.zip` (the download in Sources). `CATLAS_API` and `CATLAS_ORIGINS` point a build at another deployment.
-- It reads a portal when the student visits it signed in and the last read is over 30 minutes old, on **Sync now**, and about every 45 minutes while the browser is running (LMS and VITOL without a tab, VTOP through an open signed-in tab). It cannot read while the browser is not running or the portal is signed out. The academic calendar is read once a day.
-- Linking uses a one-time code (50 random bits, ten minutes). The browser then holds a revocable device token. The server stores only hashes of both.
-- `tests/e2e/saved-logins.mjs` tests saved sign-ins and staying signed in the same way, with Node Playwright.
-- `npm run test:extension` drives real Chromium against fictional portals (needs Python Playwright, Chromium and openssl).
+The first time a student opens CATlas each day (Indian time), the app starts one sync of all portals, the same one as the Sync button. Any sync of all portals that day counts, and students can turn it off in Sources. If VTOP has ended its session, the sign-in window opens for the CAPTCHA. Nothing syncs while CATlas is closed.
 
 ### Saved sign-ins
 
-The website and the extension can each remember the VTOP sign-in, and a separate LMS or VITOL one, on the device (`src/vault/credentialVault.ts`). Sign-ins are encrypted with AES-GCM under a key that the browser will not export, and an optional 6 to 12 digit PIN adds a second lock with growing waits after wrong guesses. They are never stored on the server. The student always types the CAPTCHA, and a password that a portal refused is not sent again until it changes.
+The website can remember the VTOP sign-in, and a separate LMS or VITOL one, on the device (`src/vault/credentialVault.ts`). Sign-ins are encrypted with AES-GCM under a key that the browser will not export, and an optional 6 to 12 digit PIN adds a second lock with growing waits after wrong guesses. They are never stored on the server. The student always types the CAPTCHA, and a password that a portal refused is not sent again until it changes.
 
-The extension takes LMS and VITOL sign-ins from the student's own VTOP credentials page and fills them in on those portals' sign-in pages. If a portal refuses one, the page says so. The password that the student then signs in with is saved instead, and VTOP's never replaces it. "Delete all" in the extension stops this until the student adds a sign-in again.
-
-VTOP signs out idle students. The extension, and an open CATlas tab for the website's own VTOP session, open VTOP's start page every five minutes for up to eight hours after the student's last visit. They never sign in to VTOP by themselves, so a session that VTOP has ended needs the student and the CAPTCHA again. The vault does not protect against malware or another person using the same unlocked browser profile.
+VTOP signs out idle students. While a CATlas tab is open, CATlas opens VTOP's start page every five minutes for up to eight hours after the student's last visit. It never signs in to VTOP by itself, so a session that VTOP has ended needs the student and the CAPTCHA again. The vault does not protect against malware or another person using the same unlocked browser profile.
 
 ### Phone bookmark
 
-For students without a laptop. A bookmarklet loads `catlas-reader.js` (`extension/src/reader.ts`) into the portal page that the student is signed in to, reads it once and uploads the same fields as the extension. Its key can only upload to that workspace and read back its timetable, and can be removed in Sources. It stops working if a portal adds a content security policy that blocks outside scripts.
+For students without a laptop. A bookmarklet loads `catlas-reader.js` (`bookmark/src/reader.ts`, built by `npm run build:bookmark`) into the portal page that the student is signed in to, reads it once and uploads only the academic fields. Its key can only upload to that workspace and read back its timetable, and can be removed in Sources. It stops working if a portal adds a content security policy that blocks outside scripts.
 
 ### Private workspaces
 
@@ -73,7 +66,7 @@ A student can start without VTOP. That workspace has a random ID and proves noth
 │   │   │   └── *.ts        # Aggregated domain & connector TypeScript contracts
 │   │   └── server.ts       # Backend Express entrypoint & route manifest re-export
 │   └── tsconfig.json       # Backend TypeScript configuration
-├── extension/              # CATlas Connect browser extension
+├── bookmark/               # Reader that the phone bookmark loads
 ├── infra/
 │   └── cloudflare-pages/   # Cloudflare Pages reverse proxy worker (_worker.js)
 ├── pwa/                    # Static PWA assets (manifest.webmanifest, icons/)
@@ -85,7 +78,7 @@ A student can start without VTOP. That workspace has a random ID and proves noth
 │   └── offline-worker.js           # Service worker template compiled by Vite
 ├── src/
 │   ├── adapters/           # Upstream-to-canonical event normalizers
-│   ├── companion/          # Pairing, device tokens and strict intake for the extension
+│   ├── companion/          # Pairing, device tokens and strict intake for the phone bookmark
 │   ├── connectors/         # Direct VTOP, LMS, VITOL and shared Moodle connectors
 │   ├── domain/             # Shared domain types, classroom RBAC, and exam visibility rules
 │   ├── engine/             # Change detector, notification generator and exam reminder worker
@@ -125,9 +118,8 @@ npm run dev
 | `npm run typecheck` | Run TypeScript checks for `tsconfig.json` and `tsconfig.vercel.json` |
 | `npm test` | Run Vitest unit and UI tests |
 | `npm run test:connectors` | Build server and run `connector-regression.mjs` + `api-regression.mjs` |
-| `npm run build:extension` | Build the CATlas Connect extension and its download |
-| `npm run test:extension` | End-to-end extension test in Chromium against fictional portals |
-| `npm run build` | Build the extension, frontend (`public/dist/`) and compile server (`dist/`) |
+| `npm run build:bookmark` | Build the phone bookmark's reader |
+| `npm run build` | Build the phone bookmark, frontend (`public/dist/`) and compile server (`dist/`) |
 | `npm run api:build` / `npm run api:start` | Compile and start API server standalone (loads `.env` if present) |
 | `npm run db:import` | Inspect or migrate local repository JSON into PostgreSQL |
 
@@ -141,7 +133,7 @@ Copy `.env.example` to `.env` when configuring PostgreSQL or Web Push. Local dev
 | `DATABASE_URL` | Pooled PostgreSQL connection string (required in Vercel/shared mode) |
 | `CATALYST_SESSION_KEY` | Base64-encoded 32-byte key for encrypting persisted sessions |
 | `CRON_SECRET` | Secret authenticating Vercel's `/api/internal/daily-sync` cron route |
-| `CATALYST_ALLOW_DAILY_SYNC` | Set `true` to enable scheduled daily background sync |
+| `CATALYST_ALLOW_DAILY_SYNC` | Set `true` to offer the daily sync |
 | `CATALYST_LOCAL_WORKER` | Set `true` to run queue worker locally against PostgreSQL |
 | `CATALYST_PUSH_PUBLIC_KEY` / `CATALYST_PUSH_PRIVATE_KEY` | VAPID key pair for Web Push notifications |
 
@@ -152,10 +144,8 @@ Copy `.env.example` to `.env` when configuring PostgreSQL or Web Push. Local dev
 
 ### Academic push notifications
 
-Existing exam-only subscriptions retain their original scope. Opt in to all academic notifications in Settings on each device. Reminders use previously verified, persistently saved records and do not require an active university session. New and changed assessments and reconnect notices are queued after successful sync commits; a daily sweep retries recent alerts and schedules upcoming reminders. Expired or revoked assessments are suppressed using the latest saved visibility snapshot. The lock screen receives generic text rather than student or course details. Background discovery remains once daily if enabled and a valid portal session exists; there is no guarantee of real-time retrieval. Exam alerts: 24h and 1h; assignment: 24h and 2h; quiz closing: 1h and 30min, for known published times. Enable early enough for scheduled reminders. Explicit logout/disable removes the device subscription; university expiry does not.
+Existing exam-only subscriptions retain their original scope. Opt in to all academic notifications in Settings on each device. Reminders use previously verified, persistently saved records and do not require an active university session. New and changed assessments and reconnect notices are queued after successful sync commits; a daily sweep retries recent alerts and schedules upcoming reminders. Expired or revoked assessments are suppressed using the latest saved visibility snapshot. The lock screen receives generic text rather than student or course details. New portal items are found only when the student opens CATlas or presses Sync. Exam alerts: 24h and 1h; assignment: 24h and 2h; quiz closing: 1h and 30min, for known published times. Enable early enough for scheduled reminders. Explicit logout/disable removes the device subscription; university expiry does not.
 
 Per-device preferences control exams, LMS, VITOL, changed work and reconnect alerts. Optional IST quiet hours defer non-reminder alerts for up to their 24-hour freshness window; deadline reminders remain time-sensitive. Late-discovered short quizzes can receive one immediate catch-up reminder rather than two overdue messages. The daily push sweep fans out by owner. No hosting plan or paid service is changed.
-
-Automatic sync, when enabled, now includes opt-in foreground freshness checks on opening/resuming the app, with a server-enforced per-owner 30-minute cooldown across tabs and devices. Existing closed-app daily scheduling is unchanged. Previously connected Moodle sources may renew their supported published account session via an active VTOP session; explicit disconnects, cooldowns, ambiguous/different VITOL accounts and expired VTOP authentication are not silently bypassed. Automatic jobs do not trigger CAPTCHA popups.
 
 Closed-app freshness dispatch uses Vercel Schedules on a 30-minute cadence, selecting only users with academic notifications and automatic sync enabled. It processes at most 8 accounts per run by default (oldest check first), with a shared cooldown, four existing concurrent worker leases, and upstream rate-limit handling. It skips recent VTOP full retrieval for 4 hours in frequent jobs; the daily full sync remains. Actual per-user latency can exceed 30 minutes at scale or during provider jitter/outages. Configure CATALYST_FRESHNESS_BATCH_SIZE (1–40) only after reviewing hosting usage and portal load; CATALYST_DISABLE_FREQUENT_SYNC=true disables the scheduled dispatch without disabling reminders. The schedule never bypasses university sign-in. Prior documentation about daily-only closed-app scheduling describes the older implementation.

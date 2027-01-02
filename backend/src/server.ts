@@ -4,7 +4,7 @@
  */
 import { app } from '../../src/server.js';
 
-export { app, runQueuedSync, runSyncMessage } from '../../src/server.js';
+export { app, runQueuedSync } from '../../src/server.js';
 export { backendRoutes } from './routes/index.js';
 
 export function createApp() {
