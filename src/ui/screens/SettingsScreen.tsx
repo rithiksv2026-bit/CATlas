@@ -1,12 +1,13 @@
 import React, {useState} from 'react';
+import {ClipboardCheck, ClipboardList, ListChecks} from 'lucide-react';
 import {VaultError, type Portal} from '../../vault/credentialVault.js';
 import {Button} from '../components/Button.js';
 import {ExamPushSettings} from '../components/ExamPushSettings.js';
 import {PinUnlock} from '../components/PinUnlock.js';
-import {SourceMark} from '../components/Badge.js';
 import {useApp} from '../context/AppContext.js';
 import {useSignIns} from '../savedSignIns.js';
 
+const PORTAL_ICON: Record<Portal, typeof ClipboardList> = {vtop: ClipboardList, lms: ClipboardCheck, vitol: ListChecks};
 
 function SavedSignIns() {
   const {status, change} = useSignIns();
@@ -26,31 +27,41 @@ function SavedSignIns() {
     if (await run(vault => vault.setPin(pin))) setChoosing(false);
   };
   const saved = Object.entries(status?.saved ?? {}) as Array<[Portal, {username: string}]>;
-  return <section className="section" aria-labelledby="settings-signins">
-    <h2 id="settings-signins">Saved sign-ins</h2>
-    {status === null ? <p className="muted">This browser cannot keep sign-ins, so CATlas asks for them each time.</p>
-      : status?.state === 'empty' ? <p className="muted">Nothing saved yet.</p>
-      : status?.state === 'locked' ? <><PinUnlock/><Button className="justify-self-start" size="sm" variant="danger" disabled={busy} onClick={() => void run(vault => vault.clear())}>Forgot the PIN? Remove everything saved</Button></>
-      : status && <>
-        <ul className="rows">{saved.map(([portal, login]) => <li key={portal} className="flex items-center justify-between gap-4 py-1.5">
-          <span className="flex flex-wrap items-baseline gap-x-3"><SourceMark source={portal}/><span className="num">{login.username}</span></span>
-          <Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove the ${portal.toUpperCase()} sign-in`} onClick={() => void run(vault => vault.remove(portal))}>Remove</Button>
-        </li>)}</ul>
-        <div className="setting" style={{borderTop: '1px solid var(--line)'}}>
-          <div><h3>PIN lock</h3><p>{status.pin ? 'Asked each time you open CATlas.' : 'Stops others on this device signing in as you.'}</p></div>
-          {status.pin ? <div className="actions"><Button size="sm" variant="outline" disabled={busy} onClick={() => void run(vault => vault.lock())}>Lock now</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(vault => vault.removePin())}>Remove PIN</Button></div>
-            : !choosing && <Button size="sm" variant="outline" onClick={() => setChoosing(true)}>Set a PIN</Button>}
-        </div>
-        {choosing && !status.pin && <form className="grid gap-4" onSubmit={choosePin}>
-          <div className="field-row">
-            <div className="field"><label htmlFor="new-pin">New PIN, 6 to 12 digits</label><input id="new-pin" name="pin" className="input" type="password" inputMode="numeric" pattern="[0-9]{6,12}" title="6 to 12 digits" autoComplete="off" required/></div>
-            <div className="field"><label htmlFor="new-pin-again">Type it again</label><input id="new-pin-again" name="again" className="input" type="password" inputMode="numeric" autoComplete="off" required/></div>
+  return <section className="band" aria-labelledby="settings-signins">
+    <div className="band-head">
+      <h2 id="settings-signins">Saved sign-ins</h2>
+      <p>Encrypted on this device, never on our servers.</p>
+    </div>
+    <div className="band-body">
+      {status === null ? <div className="card"><p className="muted">This browser cannot keep sign-ins, so CATlas asks for them each time.</p></div>
+        : status?.state === 'empty' ? <div className="card"><p className="muted">Nothing saved yet.</p></div>
+        : status?.state === 'locked' ? <div className="card u-card-stack"><PinUnlock/><Button className="justify-self-start" size="sm" variant="danger" disabled={busy} onClick={() => void run(vault => vault.clear())}>Forgot the PIN? Remove everything saved</Button></div>
+        : status && <>
+          <ul className="p-list">{saved.map(([portal, login]) => {
+            const Icon = PORTAL_ICON[portal];
+            return <li key={portal} className="p-item u-static-item u-connect-row">
+              <span className="p-icon" data-line={portal}><Icon size={20} aria-hidden="true"/></span>
+              <span className="p-main"><strong>{portal.toUpperCase()}</strong><span className="num">{login.username}</span></span>
+              <span className="p-end"><Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove the ${portal.toUpperCase()} sign-in`} onClick={() => void run(vault => vault.remove(portal))}>Remove</Button></span>
+            </li>;
+          })}</ul>
+          <div className="card u-card-stack">
+            <div className="u-switch-row">
+              <div><h3>PIN lock</h3><p>{status.pin ? 'Asked each time you open CATlas.' : 'Stops others on this device signing in as you.'}</p></div>
+              {status.pin ? <div className="actions"><Button size="sm" variant="outline" disabled={busy} onClick={() => void run(vault => vault.lock())}>Lock now</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(vault => vault.removePin())}>Remove PIN</Button></div>
+                : !choosing && <Button size="sm" variant="outline" onClick={() => setChoosing(true)}>Set a PIN</Button>}
+            </div>
+            {choosing && !status.pin && <form className="grid gap-4 u-divider" onSubmit={choosePin}>
+              <div className="field-row">
+                <div className="field"><label htmlFor="new-pin">New PIN, 6 to 12 digits</label><input id="new-pin" name="pin" className="input" type="password" inputMode="numeric" pattern="[0-9]{6,12}" title="6 to 12 digits" autoComplete="off" required/></div>
+                <div className="field"><label htmlFor="new-pin-again">Type it again</label><input id="new-pin-again" name="again" className="input" type="password" inputMode="numeric" autoComplete="off" required/></div>
+              </div>
+              <div className="actions"><Button type="submit" size="sm" isLoading={busy}>Save PIN</Button><Button size="sm" type="button" variant="ghost" onClick={() => setChoosing(false)}>Cancel</Button></div>
+            </form>}
           </div>
-          <div className="actions"><Button type="submit" size="sm" isLoading={busy}>Save PIN</Button><Button size="sm" type="button" variant="ghost" onClick={() => setChoosing(false)}>Cancel</Button></div>
-        </form>}
-      </>}
-    {error && <p role="alert" className="field-error">{error}</p>}
-    <p className="faint prose">Encrypted on this device, never on our servers.</p>
+        </>}
+      {error && <p role="alert" className="field-error">{error}</p>}
+    </div>
   </section>;
 }
 
@@ -63,22 +74,39 @@ export function SettingsScreen() {
     setSigningOut(true);
     try { if (forget) await change(vault => vault.clear()).catch(() => {}); await logout(); } finally { setSigningOut(false); }
   };
-  return <div className="page" style={{maxWidth: 680, marginInline: 0, gap: 44}}>
+  return <div className="page">
     <h1>Settings</h1>
     <SavedSignIns/>
-    <section aria-labelledby="settings-alerts"><h2 id="settings-alerts">Alerts</h2>
-      <div className="setting"><div><h3 id="planner-alerts">Calendar alerts in Notifications</h3><p>For anything due within 24 hours.</p></div>
-        <input type="checkbox" role="switch" className="switch" aria-labelledby="planner-alerts" checked={plannerAlertsEnabled} disabled={savingAlerts} onChange={async event => {
-          const enabled = event.target.checked;
-          setSavingAlerts(true);
-          try { await setPlannerAlerts(enabled); } finally { setSavingAlerts(false); }
-        }}/></div>
+    <section className="band" aria-labelledby="settings-alerts">
+      <div className="band-head">
+        <h2 id="settings-alerts">Alerts</h2>
+        <p>For anything due within 24 hours.</p>
+      </div>
+      <div className="band-body">
+        <div className="card">
+          <div className="u-switch-row">
+            <div><h3 id="planner-alerts">Calendar alerts in Notifications</h3></div>
+            <input type="checkbox" role="switch" className="switch" aria-labelledby="planner-alerts" checked={plannerAlertsEnabled} disabled={savingAlerts} onChange={async event => {
+              const enabled = event.target.checked;
+              setSavingAlerts(true);
+              try { await setPlannerAlerts(enabled); } finally { setSavingAlerts(false); }
+            }}/>
+          </div>
+        </div>
+      </div>
     </section>
     <ExamPushSettings/>
-    <section className="section" aria-labelledby="settings-signout"><h2 id="settings-signout">This browser</h2>
-      <div className="actions">
-        <Button variant="outline" isLoading={signingOut} onClick={() => void signOut(false)}>Sign out of this browser</Button>
-        {status && status.state !== 'empty' && <Button variant="danger" disabled={signingOut} onClick={() => void signOut(true)}>Sign out and remove saved sign-ins</Button>}
+    <section className="band" aria-labelledby="settings-signout">
+      <div className="band-head">
+        <h2 id="settings-signout">This browser</h2>
+      </div>
+      <div className="band-body">
+        <div className="card">
+          <div className="actions">
+            <Button variant="outline" isLoading={signingOut} onClick={() => void signOut(false)}>Sign out of this browser</Button>
+            {status && status.state !== 'empty' && <Button variant="danger" disabled={signingOut} onClick={() => void signOut(true)}>Sign out and remove saved sign-ins</Button>}
+          </div>
+        </div>
       </div>
     </section>
   </div>;

@@ -33,7 +33,7 @@ export function InviteModal() {
     </div>
   </div>;
 
-  return <div className="page" style={{maxWidth: 640, marginInline: 0}}>
+  return <div className="page">
     <Go className="link justify-self-start" to="room-detail" params={{roomId: room.id}}>
       <ArrowLeft size={16} aria-hidden="true"/>{room.name}
     </Go>
@@ -43,21 +43,25 @@ export function InviteModal() {
         <p>Classmates can scan the QR code or open the link, then sign in to join {room.name}.</p>
       </div>
     </header>
-    <section className="panel">
-      {qr
-        ? <img width={240} height={240} src={qr} alt={'QR code to join ' + room.name} className="rounded-lg"/>
-        : !status && <div className="skeleton rounded-lg" style={{width: 240, height: 240}} aria-hidden="true"/>}
-      <div className="field">
-        <label htmlFor={linkId}>Invite link</label>
-        <input id={linkId} className="input" value={url} readOnly onFocus={event => event.target.select()}/>
+    <section className="card u-invite-card">
+      {(qr || !status) && <div className="u-invite-qr">
+        {qr
+          ? <img width={240} height={240} src={qr} alt={'QR code to join ' + room.name}/>
+          : <div className="skeleton rounded-lg" style={{width: 240, height: 240}} aria-hidden="true"/>}
+      </div>}
+      <div className="u-invite-body">
+        <div className="field">
+          <label htmlFor={linkId}>Invite link</label>
+          <input id={linkId} className="input" value={url} readOnly onFocus={event => event.target.select()}/>
+        </div>
+        <div className="actions">
+          <Button onClick={async () => {
+            try { await navigator.clipboard.writeText(url); setStatus('Invite link copied.'); }
+            catch { setStatus('Select and copy the invite link above.'); }
+          }}>Copy link</Button>
+        </div>
+        {status && <p className="notice small" role="status">{status}</p>}
       </div>
-      <div className="actions">
-        <Button onClick={async () => {
-          try { await navigator.clipboard.writeText(url); setStatus('Invite link copied.'); }
-          catch { setStatus('Select and copy the invite link above.'); }
-        }}>Copy link</Button>
-      </div>
-      {status && <p className="notice small" role="status">{status}</p>}
     </section>
   </div>;
 }

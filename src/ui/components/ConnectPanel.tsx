@@ -1,15 +1,14 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {Download, Trash2} from 'lucide-react';
-import {SourceMark} from './Badge.js';
+import {ClipboardCheck, ClipboardList, Download, ListChecks, Monitor, Trash2} from 'lucide-react';
 import {Button} from './Button.js';
 import {createPairingCode, formatCode, requestConnectSync, useConnect, type ConnectSource} from '../connect.js';
 import {formatRelativeAge} from '../format.js';
 import {useApp} from '../context/AppContext.js';
 
-const portals: Array<{id: ConnectSource; name: string; url: string}> = [
-  {id: 'vtop', name: 'VTOP', url: 'https://vtopcc.vit.ac.in/vtop/open/page'},
-  {id: 'lms', name: 'LMS', url: 'https://lms.vit.ac.in/my/'},
-  {id: 'vitol', name: 'VITOL', url: 'https://vitolcc.vit.ac.in/my/'},
+const portals: Array<{id: ConnectSource; name: string; url: string; icon: typeof ClipboardList}> = [
+  {id: 'vtop', name: 'VTOP', url: 'https://vtopcc.vit.ac.in/vtop/open/page', icon: ClipboardList},
+  {id: 'lms', name: 'LMS', url: 'https://lms.vit.ac.in/my/', icon: ClipboardCheck},
+  {id: 'vitol', name: 'VITOL', url: 'https://vitolcc.vit.ac.in/my/', icon: ListChecks},
 ];
 type Device = {id: string; label: string; lastSeenAt: string};
 
@@ -64,15 +63,21 @@ function PhoneLink() {
     const timer = window.setTimeout(() => { setCode(null); setImage(''); }, Math.max(0, code.expiresAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [code]);
-  return <div className="section only-wide">
-    <h3>Open on your phone</h3>
-    {!code ? <><p className="muted prose">Scan once. Nothing to sign in to.</p>
-      <Button className="justify-self-start" size="sm" variant="outline" onClick={() => void create()}>Show phone code</Button></>
-      : <div className="flex flex-wrap items-center gap-5">
-        {image && <img src={image} width="168" height="168" className="rounded-lg" alt="QR code that opens this schedule on a phone"/>}
-        <p className="muted" style={{flex: '1 1 220px'}}>Scan with your phone's camera, or enter <strong className="num">{formatCode(code.code)}</strong> on its CATlas start page. Works once, for ten minutes. Don't share it.</p>
-      </div>}
-    {error && <p role="alert" className="field-error">{error}</p>}
+  return <div className="band only-wide">
+    <div className="band-head">
+      <h2>Open on your phone</h2>
+      <p>Scan once. Nothing to sign in to.</p>
+    </div>
+    <div className="band-body">
+      <div className="card u-card-stack">
+        {!code ? <Button className="justify-self-start" size="sm" variant="outline" onClick={() => void create()}>Show phone code</Button>
+          : <div className="flex flex-wrap items-center gap-5">
+            {image && <img src={image} width="168" height="168" className="rounded-lg" alt="QR code that opens this schedule on a phone"/>}
+            <p className="muted" style={{flex: '1 1 220px'}}>Scan with your phone's camera, or enter <strong className="num">{formatCode(code.code)}</strong> on its CATlas start page. Works once, for ten minutes. Don't share it.</p>
+          </div>}
+        {error && <p role="alert" className="field-error">{error}</p>}
+      </div>
+    </div>
   </div>;
 }
 
@@ -96,46 +101,58 @@ export function ConnectPanel() {
   const reading = portals.some(({id}) => status?.portals[id]?.state === 'reading' && Date.now() - status.portals[id]!.at < 240_000);
 
   return <section className="stack" aria-label="More ways to connect">
-    <div className="section only-wide">
-      <h2 id="connect-title">CATlas Connect for your laptop</h2>
-      <p className="muted prose">The most reliable way to sync. It fills in your sign-in and you complete VTOP's check.</p>
-      {linked ? <>
-        <ul className="rows">{portals.map(({id, name, url}) => {
-          const portal = status?.portals[id];
-          return <li key={id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2" data-source={id}>
-            <SourceMark source={id}/>
-            <span className="small muted" role="status">{!portal ? 'Not read yet' : portal.state === 'reading' ? 'Reading…'
-              : portal.state === 'signed_out' ? 'Signed out' : portal.state === 'failed' ? portal.message ?? 'Could not be read'
-              : `${portal.count ?? 0} ${portal.count === 1 ? 'item' : 'items'}, ${formatRelativeAge(portal.syncedAt ?? portal.at)}`}
-              {portal && (portal.state === 'signed_out' || portal.state === 'failed') && <> <a className="link" href={url} target="_blank" rel="noopener noreferrer">Sign in to {name}</a></>}</span>
-          </li>;
-        })}</ul>
-        {status?.vault === 'empty' && <p className="notice">Save your VTOP sign-in in the extension's window, and each sync only needs the CAPTCHA.</p>}
-        {status?.vault === 'locked' && <p className="notice">Your saved sign-ins are locked. Open the extension and enter your PIN.</p>}
-        <Button className="justify-self-start" size="sm" isLoading={reading} disabled={reading || isOffline} onClick={requestConnectSync}>Sync from this browser</Button>
-      </> : installed ? <>
-        <p>Installed. Link it once.</p>
-        <Button className="justify-self-start" isLoading={linking} disabled={linking || isOffline} onClick={() => void link()}>Link this browser</Button>
-      </> : <ol className="steps">
-        <li><a className="link" href="/catlas-connect.zip" download><Download size={16} aria-hidden="true"/>Download the extension</a> for Chrome, Edge or Brave on a laptop, and unzip the file.</li>
-        <li><strong>Open chrome://extensions.</strong> Turn on Developer mode, choose Load unpacked, and pick the catlas-connect folder.</li>
-        <li><strong>Reload this page.</strong> A Link this browser button appears here.</li>
-      </ol>}
-      {error && <p role="alert" className="field-error">{error}</p>}
-      {installed && !linked && <details><summary className="small">Link with a code instead</summary>
-        <div className="section mt-3"><p className="muted">{manual ? <>Enter <strong className="num">{formatCode(manual)}</strong> in the extension's window within ten minutes.</> : 'Use this if the button does not respond.'}</p>
-          {!manual && <Button className="justify-self-start" size="sm" variant="outline" onClick={() => void createPairingCode('extension').then(next => setManual(next.code)).catch(reason => setManualError(reason.message))}>Get a code</Button>}
-          {manualError && <p role="alert" className="field-error">{manualError}</p>}</div>
-      </details>}
+    <div className="band only-wide">
+      <div className="band-head">
+        <h2 id="connect-title">CATlas Connect for your laptop</h2>
+        <p>The most reliable way to sync. It fills in your sign-in and you complete VTOP's check.</p>
+      </div>
+      <div className="band-body">
+        {linked ? <>
+          <ul className="p-list">{portals.map(({id, name, url, icon: Icon}) => {
+            const portal = status?.portals[id];
+            return <li key={id} className="p-item u-static-item u-connect-row" data-source={id}>
+              <span className="p-icon" data-line={id}><Icon size={20} aria-hidden="true"/></span>
+              <span className="p-main"><strong>{name}</strong></span>
+              <span className="p-end" role="status">{!portal ? 'Not read yet' : portal.state === 'reading' ? 'Reading…'
+                : portal.state === 'signed_out' ? 'Signed out' : portal.state === 'failed' ? portal.message ?? 'Could not be read'
+                : `${portal.count ?? 0} ${portal.count === 1 ? 'item' : 'items'}, ${formatRelativeAge(portal.syncedAt ?? portal.at)}`}
+                {portal && (portal.state === 'signed_out' || portal.state === 'failed') && <> <a className="link" href={url} target="_blank" rel="noopener noreferrer">Sign in to {name}</a></>}</span>
+            </li>;
+          })}</ul>
+          {status?.vault === 'empty' && <p className="notice">Save your VTOP sign-in in the extension's window, and each sync only needs the CAPTCHA.</p>}
+          {status?.vault === 'locked' && <p className="notice">Your saved sign-ins are locked. Open the extension and enter your PIN.</p>}
+          <Button className="justify-self-start" size="sm" isLoading={reading} disabled={reading || isOffline} onClick={requestConnectSync}>Sync from this browser</Button>
+        </> : installed ? <div className="card u-card-stack">
+          <p>Installed. Link it once.</p>
+          <Button className="justify-self-start" isLoading={linking} disabled={linking || isOffline} onClick={() => void link()}>Link this browser</Button>
+          <details><summary className="small">Link with a code instead</summary>
+            <div className="section mt-3"><p className="muted">{manual ? <>Enter <strong className="num">{formatCode(manual)}</strong> in the extension's window within ten minutes.</> : 'Use this if the button does not respond.'}</p>
+              {!manual && <Button className="justify-self-start" size="sm" variant="outline" onClick={() => void createPairingCode('extension').then(next => setManual(next.code)).catch(reason => setManualError(reason.message))}>Get a code</Button>}
+              {manualError && <p role="alert" className="field-error">{manualError}</p>}</div>
+          </details>
+        </div> : <div className="card">
+          <ol className="steps">
+            <li><a className="link" href="/catlas-connect.zip" download><Download size={16} aria-hidden="true"/>Download the extension</a> for Chrome, Edge or Brave on a laptop, and unzip the file.</li>
+            <li><strong>Open chrome://extensions.</strong> Turn on Developer mode, choose Load unpacked, and pick the catlas-connect folder.</li>
+            <li><strong>Reload this page.</strong> A Link this browser button appears here.</li>
+          </ol>
+        </div>}
+        {error && <p role="alert" className="field-error">{error}</p>}
+      </div>
     </div>
     <PhoneLink/>
     <PhoneBookmark onCreated={loadDevices}/>
-    {devices.length > 0 && <div className="section">
-      <h3>Linked browsers</h3>
-      <ul className="rows">{devices.map(device => <li key={device.id} className="flex items-center justify-between gap-4 py-1">
-        <span>{device.label} <span className="faint">last used {formatRelativeAge(Date.parse(device.lastSeenAt))}</span></span>
-        <button type="button" className="icon-btn" aria-label={`Unlink ${device.label}`} onClick={() => void remove(device.id)}><Trash2 size={16} aria-hidden="true"/></button>
-      </li>)}</ul>
+    {devices.length > 0 && <div className="band">
+      <div className="band-head">
+        <h2>Linked browsers</h2>
+      </div>
+      <div className="band-body">
+        <ul className="p-list">{devices.map(device => <li key={device.id} className="p-item u-static-item u-connect-row">
+          <span className="p-icon"><Monitor size={20} aria-hidden="true"/></span>
+          <span className="p-main"><strong>{device.label}</strong><span>Last used {formatRelativeAge(Date.parse(device.lastSeenAt))}</span></span>
+          <span className="p-end"><button type="button" className="icon-btn" aria-label={`Unlink ${device.label}`} onClick={() => void remove(device.id)}><Trash2 size={16} aria-hidden="true"/></button></span>
+        </li>)}</ul>
+      </div>
     </div>}
   </section>;
 }

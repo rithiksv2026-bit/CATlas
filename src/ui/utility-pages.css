@@ -1,0 +1,109 @@
+/*
+ * Shared layout and styling for utility inner pages (Notifications, Sources, Settings, Help, Classrooms, Invite, New reminder).
+ * Loaded directly after pages.css and before phone.css.
+ */
+
+/* Notifications */
+.p-row button.p-cover { border: 0; background: none; padding: 0; text-align: left; font: inherit; }
+.u-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.u-group-head { padding: 0 4px; color: var(--ink-2); font-size: .875rem; font-weight: 600; letter-spacing: -.01em; }
+.u-note-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; max-width: 100%; }
+.u-note-head > strong { font-weight: 600; line-height: 1.28; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.p-note[data-read] .u-note-head > strong { color: var(--ink-2); font-weight: 500; }
+.u-note-diff { width: 100%; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.u-note-end { display: flex; align-items: center; gap: 8px; }
+.u-note-meta { display: inline-flex; align-items: center; gap: 8px; font-size: .875rem; color: var(--ink-3); white-space: nowrap; }
+.u-note-actions { display: inline-flex; align-items: center; gap: 2px; }
+
+/* Sources */
+.u-source-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px 18px; }
+.u-source-main { display: grid; gap: 4px; flex: 1 1 220px; min-width: 0; }
+.u-source-main > h2 { font-size: 1rem; font-weight: 620; line-height: 1.28; letter-spacing: -.01em; }
+.u-source-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: .875rem; color: var(--ink-2); }
+.u-source-note { color: var(--warn); font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
+.u-source-wait { color: var(--ink-2); font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
+.u-source-primary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
+.u-options { flex: 0 0 auto; }
+.u-options > summary { list-style: none; display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 10px; border-radius: 99px; color: var(--ink-2); font-size: .875rem; font-weight: 560; transition: background-color .15s, color .15s; }
+.u-options > summary::-webkit-details-marker { display: none; }
+.u-options > summary:hover { background: var(--hover); color: var(--ink); }
+.u-options > summary .u-chevron { transition: transform .2s var(--ease); }
+.u-options[open] { flex: 1 0 100%; order: 9; padding-top: 12px; border-top: 1px solid var(--line); }
+.u-options[open] > summary .u-chevron { transform: rotate(180deg); }
+.u-options-body { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; padding-top: 10px; }
+.u-options-meta { display: grid; gap: 8px; width: 100%; font-size: .875rem; color: var(--ink-2); }
+
+/* Settings & Connect bands */
+.u-card-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.u-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.u-switch-row > div { display: grid; gap: 2px; min-width: 0; }
+.u-switch-row p { color: var(--ink-2); font-size: .875rem; line-height: 1.45; }
+.u-divider { padding-top: 16px; border-top: 1px solid var(--line); }
+.u-status { color: var(--ink-2); font-size: .875rem; line-height: 1.45; }
+.u-static-item:hover { background: none; }
+.u-connect-row { grid-template-columns: 44px minmax(0, 1fr) auto; min-height: 68px; }
+.u-connect-row .p-end { white-space: normal; text-align: right; font-size: .875rem; color: var(--ink-2); }
+
+/* Help FAQ */
+.u-faq { overflow: hidden; border-radius: 20px; background: var(--surface); }
+.u-faq details + details { border-top: 1px solid #1d2025; }
+.u-faq summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 16px 20px; font-size: .9375rem; font-weight: 580; transition: background-color .15s; }
+.u-faq summary::-webkit-details-marker { display: none; }
+.u-faq summary:hover { background: rgb(255 255 255 / .04); }
+.u-faq .u-chevron { flex: none; color: var(--ink-3); transition: transform .2s var(--ease); }
+.u-faq details[open] > summary .u-chevron { transform: rotate(180deg); }
+.u-faq p { margin: 0; padding: 0 20px 18px; font-size: .9375rem; line-height: 1.55; }
+
+/* Classrooms empty state */
+.u-rooms-empty { display: grid; justify-items: center; gap: 20px; padding: 28px 24px; text-align: center; }
+.u-rooms-empty > p { color: var(--ink-2); font-size: .9375rem; }
+.u-step-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; text-align: left; }
+.u-step-tiles li { display: grid; align-content: start; gap: 10px; padding: 16px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); font-size: .875rem; line-height: 1.45; }
+.u-step-num { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--brand-soft); color: var(--brand); font-size: .875rem; font-weight: 680; }
+
+/* Classroom detail */
+.u-room-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 36px 40px; align-items: start; }
+.u-room-layout > * { min-width: 0; }
+.u-date { display: grid; place-content: center; justify-items: center; width: 48px; height: 50px; border-radius: 14px; background: var(--brand-soft); color: var(--brand); font-size: .75rem; font-weight: 600; line-height: 1.1; }
+.u-date b { font-size: 1.25rem; font-weight: 680; font-stretch: 108%; line-height: 1; letter-spacing: -.04em; }
+.u-rem-item { grid-template-columns: 48px minmax(0, 1fr) auto; align-items: start; }
+.u-rem-item .p-main > span:not(.tag) { white-space: normal; }
+.u-rem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; max-width: 100%; }
+.u-rem-head > strong { font-weight: 600; line-height: 1.3; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.u-rem-notes { color: var(--ink-2); font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.u-rem-item[data-done] .u-rem-head > strong { color: var(--ink-3); font-weight: 480; text-decoration: line-through; text-decoration-color: var(--line-2); }
+.u-rem-item[data-done] .u-date { opacity: .6; }
+.u-tick-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; border: 1.5px solid var(--line-2); border-radius: 50%; background: none; color: var(--ink-3); transition: background-color .15s, border-color .15s, color .15s; }
+.u-tick-btn:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+.u-tick-btn[data-done] { border-color: var(--brand); background: var(--brand); color: #000; }
+.u-tick-btn:disabled { opacity: .5; }
+.u-member { grid-template-columns: 48px minmax(0, 1fr) auto; min-height: 68px; }
+.u-danger-quiet { padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* Invite page */
+.u-invite-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px 32px; align-items: center; }
+.u-invite-qr { display: grid; place-items: center; }
+.u-invite-qr img { display: block; max-width: 100%; height: auto; border-radius: 14px; }
+.u-invite-body { display: grid; gap: 14px; min-width: 0; }
+
+@media (max-width: 1100px) {
+  .u-room-layout { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+}
+
+@media (max-width: 860px) {
+  .u-faq { border-radius: 24px; }
+  .u-faq details + details { border-color: var(--line); }
+  .u-faq summary { padding: 14px 18px; }
+  .u-faq p { padding: 0 18px 16px; }
+  .u-source-row { padding: 14px 14px 14px 0; }
+  .u-options > summary { min-height: 44px; padding: 0 12px; }
+  .u-step-tiles { grid-template-columns: minmax(0, 1fr); }
+  .u-rem-item { grid-template-columns: 48px minmax(0, 1fr); }
+  .u-rem-item > .p-end { grid-column: 2; justify-self: start; padding-top: 6px; }
+  .u-tick-btn { width: 44px; height: 44px; }
+  .u-member { grid-template-columns: 48px minmax(0, 1fr); }
+  .u-member > .p-end { grid-column: 2; justify-self: start; padding-top: 6px; }
+  .u-connect-row { grid-template-columns: 44px minmax(0, 1fr); }
+  .u-connect-row > .p-end { grid-column: 2; justify-self: start; text-align: left; }
+  .u-invite-card { grid-template-columns: minmax(0, 1fr); }
+}

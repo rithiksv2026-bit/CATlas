@@ -1,15 +1,16 @@
 import React, {useState} from 'react';
+import {ChevronDown, ClipboardCheck, ClipboardList, ListChecks} from 'lucide-react';
 import {Button} from '../components/Button.js';
 import {ConnectPanel} from '../components/ConnectPanel.js';
 import {Modal} from '../components/Modal.js';
 import {PasswordInput} from '../components/PasswordInput.js';
-import {SourceMark} from '../components/Badge.js';
 import {useApp} from '../context/AppContext.js';
 import {formatIstDateTime, formatIstTime, formatRelativeAge} from '../format.js';
 import {connectPortal, signIns, useSignIns} from '../savedSignIns.js';
 import type {SourceStatusReport} from '../types.js';
 
 type Portal = 'vtop' | 'lms' | 'vitol';
+const PORTAL_ICON: Record<Portal, typeof ClipboardList> = {vtop: ClipboardList, lms: ClipboardCheck, vitol: ListChecks};
 const INTERNAL_PORTAL_DIAGNOSTICS = /VTOP account discovery is required|Some course or calendar details|Using the current and next month|no confirmed VTOP semester match|could not be refreshed|VTOP timetable unavailable|Sync again to continue reading|Source not connected/i;
 
 function state(report: SourceStatusReport | undefined, ready: boolean): [string, 'ok' | 'warn' | 'bad' | 'info' | undefined] {
@@ -108,59 +109,87 @@ export function SourcesScreen({onOpenVtop}: {onOpenVtop: (syncAll?: boolean) => 
     setDisconnecting(portal);
     try { if (await disconnectSource(portal)) await signIns().remove(portal).catch(() => {}); } finally { setDisconnecting(null); }
   };
-  const section = (portal: Portal, children: React.ReactNode) => {
+  const disconnectButton = (portal: Portal) => sourceReports[portal]?.isConfigured && <Button size="sm" variant="ghost" isLoading={disconnecting === portal} disabled={blocked} aria-label={`Disconnect ${portal.toUpperCase()}`} onClick={() => void disconnect(portal)}>Disconnect</Button>;
+  const portalRow = (portal: Portal, primary: React.ReactNode, opts?: React.ReactNode) => {
     const name = portal.toUpperCase(), report = sourceReports[portal], [label, tone] = state(report, portal === 'vtop' && canSyncVtop);
+    const Icon = PORTAL_ICON[portal];
     const running = syncJob && (syncJob.source === portal || syncJob.source === 'all');
     const wait = report?.retryAfterAt && report.retryAfterAt > Date.now() ? formatIstTime(new Date(report.retryAfterAt).toISOString()) : undefined;
     const note = report?.status === 'auth_required' ? `${name} signed you out.`
       : report?.lastErrorMessage && !INTERNAL_PORTAL_DIAGNOSTICS.test(report.lastErrorMessage) && report.status !== 'live_synced' ? report.lastErrorMessage : undefined;
-    return <section aria-label={`${name} source`} className="panel">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid gap-1"><h2 className="flex flex-wrap items-center gap-2.5"><SourceMark source={portal}/><span className="tag" data-tone={running ? 'info' : tone}>{running ? syncJob!.status === 'running' ? 'Syncing…' : 'Sync queued' : label}</span></h2></div>
-        {report?.lastSuccessfulSyncAt && <p className="faint">{formatRelativeAge(Date.parse(report.lastSuccessfulSyncAt))}</p>}
-      </div>
-      {note && !running && <p role="status" className="small" style={{color: 'var(--warn)'}}>{note}</p>}
-      {wait && <p role="status" className="small muted">{name} asked CATlas to wait until {wait}.</p>}
-      {children}
-    </section>;
+    return <li key={portal}>
+      <section aria-label={`${name} source`} className="u-source-row">
+        <span className="p-icon" data-line={portal}><Icon size={20} aria-hidden="true"/></span>
+        <div className="u-source-main">
+          <h2>{name}</h2>
+          <div className="u-source-meta">
+            <span className="tag" data-tone={running ? 'info' : tone}>{running ? syncJob!.status === 'running' ? 'Syncing…' : 'Sync queued' : label}</span>
+            {report?.lastSuccessfulSyncAt && <span>{formatRelativeAge(Date.parse(report.lastSuccessfulSyncAt))}</span>}
+          </div>
+          {note && !running && <p role="status" className="u-source-note">{note}</p>}
+          {wait && <p role="status" className="u-source-wait">{name} asked CATlas to wait until {wait}.</p>}
+        </div>
+        <div className="u-source-primary">{primary}</div>
+        {opts && <details className="u-options">
+          <summary>Options<ChevronDown className="u-chevron" size={15} aria-hidden="true"/></summary>
+          <div className="u-options-body">{opts}</div>
+        </details>}
+      </section>
+    </li>;
   };
-  const disconnectButton = (portal: Portal) => sourceReports[portal]?.isConfigured && <Button size="sm" variant="ghost" isLoading={disconnecting === portal} disabled={blocked} aria-label={`Disconnect ${portal.toUpperCase()}`} onClick={() => void disconnect(portal)}>Disconnect</Button>;
-  const options = (children: React.ReactNode) => <details className="options"><summary>Options</summary><div className="options-body">{children}</div></details>;
   const other = (portal: 'lms' | 'vitol') => {
     const connected = !!sourceReports[portal]?.isConfigured, known = connected || sourceReports[portal]?.status === 'auth_required';
     const signIn = <Button size="sm" variant={known ? 'ghost' : 'outline'} disabled={blocked} onClick={() => { setMessage(''); setDialog(portal); }}>{connected ? 'Change sign-in' : `Connect ${portal.toUpperCase()}`}</Button>;
     const published = portal === 'vitol' && canSyncVtop && <Button size="sm" variant="ghost" disabled={blocked} onClick={() => { setMessage(''); setDialog('published'); }}>Use VTOP's account</Button>;
-    return section(portal, <div className="actions">
-      {known ? <Button size="sm" variant="outline" disabled={blocked} onClick={() => void syncSource(portal)}>Sync {portal.toUpperCase()}</Button> : signIn}
-      {(known || published) && options(<>{known && signIn}{published}{disconnectButton(portal)}<div className="grid w-full gap-2">{sourceReports[portal]?.calendarVerifiedAt && <p className="faint">Your {portal.toUpperCase()} calendar was read {formatIstDateTime(sourceReports[portal]!.calendarVerifiedAt)}.</p>}<CourseCheck report={sourceReports[portal]}/></div></>)}
-    </div>);
+    const primary = known ? <Button size="sm" variant="outline" disabled={blocked} onClick={() => void syncSource(portal)}>Sync {portal.toUpperCase()}</Button> : signIn;
+    const opts = (known || published) ? <>
+      {known && signIn}
+      {published}
+      {disconnectButton(portal)}
+      {(!!sourceReports[portal]?.calendarVerifiedAt || !!sourceReports[portal]?.courseMapping?.length) && (
+        <div className="u-options-meta">
+          {sourceReports[portal]?.calendarVerifiedAt && <p>Your {portal.toUpperCase()} calendar was read {formatIstDateTime(sourceReports[portal]!.calendarVerifiedAt)}.</p>}
+          <CourseCheck report={sourceReports[portal]}/>
+        </div>
+      )}
+    </> : undefined;
+    return portalRow(portal, primary, opts);
   };
-  return <div className="page" style={{maxWidth: 760, marginInline: 0}}>
+  return <div className="page">
     <header><h1>Sources</h1></header>
     {message && <p role="status" className="notice" data-tone="ok">{message}</p>}
-    <div className="grid gap-4">
-      {section('vtop', <div className="actions">
+    <ul className="p-list">
+      {portalRow('vtop', <>
         <Button size="sm" variant="outline" disabled={blocked} onClick={canSyncVtop ? () => void syncSource('vtop') : () => onOpenVtop()}>{canSyncVtop ? 'Sync VTOP' : vtopSignedOut ? 'Sign in to VTOP' : 'Connect VTOP'}</Button>
         {canSyncVtop && vtop?.lastErrorCode === 'SESSION_UNVERIFIED' && <Button size="sm" variant="outline" disabled={blocked} onClick={() => onOpenVtop()}>Sign in to VTOP</Button>}
-        {(!!vtop?.semesters?.length || vtop?.isConfigured) && options(<>
-          {!!vtop.semesters?.length && <div className="field"><label htmlFor="semester">Semester</label>
-            <select id="semester" className="input" value={vtop.semesterId || ''} disabled={!canSyncVtop || blocked} onChange={event => { if (event.target.value) void syncSource('vtop', event.target.value); }}>
-              <option value="" disabled>Choose a semester to sync</option>
-              {vtop.semesters.map(semester => <option key={semester.id} value={semester.id}>{semester.label || semester.id}</option>)}
-            </select></div>}
-          {disconnectButton('vtop')}
-        </>)}
-      </div>)}
+      </>, (!!vtop?.semesters?.length || vtop?.isConfigured) ? <>
+        {!!vtop.semesters?.length && <div className="field"><label htmlFor="semester">Semester</label>
+          <select id="semester" className="input" value={vtop.semesterId || ''} disabled={!canSyncVtop || blocked} onChange={event => { if (event.target.value) void syncSource('vtop', event.target.value); }}>
+            <option value="" disabled>Choose a semester to sync</option>
+            {vtop.semesters.map(semester => <option key={semester.id} value={semester.id}>{semester.label || semester.id}</option>)}
+          </select></div>}
+        {disconnectButton('vtop')}
+      </> : undefined)}
       {other('lms')}
       {other('vitol')}
-    </div>
-    {dailySync?.available && <section aria-label="Daily sync"><div className="setting">
-      <div><h2 id="daily-sync-title">Sync by itself</h2><p>Every day, and when you open CATlas.</p></div>
-      <input type="checkbox" role="switch" className="switch" aria-labelledby="daily-sync-title" checked={dailySync.enabled} disabled={savingDaily} onChange={async event => {
-        setSavingDaily(true);
-        try { await setDailySync(event.target.checked); } finally { setSavingDaily(false); }
-      }}/>
-    </div></section>}
+    </ul>
+    {dailySync?.available && <section className="band" aria-label="Daily sync">
+      <div className="band-head">
+        <h2 id="daily-sync-title">Sync by itself</h2>
+        <p>Every day, and when you open CATlas.</p>
+      </div>
+      <div className="band-body">
+        <div className="card">
+          <div className="u-switch-row">
+            <span className="muted" aria-hidden="true">{dailySync.enabled ? 'On' : 'Off'}</span>
+            <input type="checkbox" role="switch" className="switch" aria-labelledby="daily-sync-title" checked={dailySync.enabled} disabled={savingDaily} onChange={async event => {
+              setSavingDaily(true);
+              try { await setDailySync(event.target.checked); } finally { setSavingDaily(false); }
+            }}/>
+          </div>
+        </div>
+      </div>
+    </section>}
     <ConnectPanel/>
     {dialog === 'published' ? <PublishedAccounts onClose={() => setDialog(null)} onDone={done}/> : dialog && <ConnectDialog portal={dialog} onClose={() => setDialog(null)} onDone={done}/>}
   </div>;
