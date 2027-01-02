@@ -86,10 +86,10 @@ const installSteps = {
 
 export function InstallAppInstructions({open, onClose}: {open: boolean; onClose: () => void}) {
   const [device, setDevice] = useState(currentDevice);
-  return <Modal isOpen={open} onClose={onClose} title="Install CATlas">
+  return <Modal isOpen={open} onClose={onClose} title="Download CATlas">
     <div className="grid gap-4">
       <div className="flex items-center gap-3">
-        <img src="/icons/catlas.svg" width="44" height="44" alt="" className="rounded-lg"/>
+        <img src="/icons/catlas-eye.svg" width="44" height="44" alt="" className="rounded-lg"/>
         <div>
           <strong>CATlas</strong>
           <p className="small muted">Your semester, mapped.</p>

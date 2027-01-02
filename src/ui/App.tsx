@@ -113,9 +113,12 @@ export function App() {
   },[navigateTo,refreshData]);
   const installButton=appInstall.installed ? null : (
     <Button type="button" variant="outline" onClick={() => void appInstall.install()} leftIcon={<Download size={16} aria-hidden="true"/>}>
-      Install app
+      Download app
     </Button>
   );
+  const installItem=appInstall.installed ? null : <button type="button" className="nav-item" data-install="" onClick={()=>{setMobileMore(false);void appInstall.install();}}>
+    <Download size={18} aria-hidden="true"/><span>Download app</span>
+  </button>;
   const page=activeScreen==='landing'?'dashboard':activeScreen;
   const isHelp=page==='help' || page==='onboarding';
   const vtop=sourceReports.vtop;
@@ -177,7 +180,7 @@ export function App() {
       case 'room-detail': return <RoomDetailScreen/>;
       case 'new-deadline': return <NewDeadlineScreen/>;
       case 'invite': return <InviteModal/>;
-      case 'settings': return <SettingsScreen/>;
+      case 'settings': return <SettingsScreen installButton={installButton}/>;
       default: return <DashboardScreen onOpenVtop={openLogin}/>;
     }
   };
@@ -215,12 +218,12 @@ export function App() {
         {parent && <Go to={parent} className="p-round" data-back="" aria-label="Back"><ChevronLeft size={22} aria-hidden="true"/></Go>}
         <span className="p-title" aria-hidden="true">{isHelp ? 'Help' : [...main,...tools].find(item=>item.id===(parent ?? active))?.label}</span>
       </> : <Go to={isAuthenticated?'dashboard':'landing'} className="brand no-underline" aria-label="CATlas">
-        <img src="/icons/catlas-atlas-192.png" width="42" height="42" alt=""/><span>CATlas</span>
+        <img src="/icons/catlas-eye.svg" width="36" height="36" alt=""/><span>CATlas</span>
       </Go>}
       {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
       {phone && showWorkspace && <Go to="updates" className="p-round" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}><Bell size={20} aria-hidden="true"/>{unread>0 && <span className="count" aria-hidden="true">{unread>9 ? '9+' : unread}</span>}</Go>}
       {showWorkspace && <nav className="nav" aria-label="Main navigation">{main.map(navLink)}</nav>}
-      {showWorkspace && <nav className="nav" aria-label="Workspace">{tools.map(navLink)}</nav>}
+      {showWorkspace && <nav className="nav" aria-label="Workspace">{tools.map(navLink)}{installItem}</nav>}
       <div className="chrome-foot">
         {showWorkspace && <p>{currentUser?.portalId || (currentUser?.workspace ? 'My workspace' : currentUser?.studentId)}</p>}
         <button type="button" className="icon-btn only-wide" aria-label="Help" title="Help" aria-current={isHelp?'page':undefined} onClick={openHelp}><CircleHelp size={18} aria-hidden="true"/></button>
@@ -243,8 +246,8 @@ export function App() {
         </div>}
       </div>
       <div key={`${page}:${selectedRoomId ?? ''}`}>{renderScreen()}</div>
-      {page==='settings' && isAuthenticated && <footer className="faint mt-12 flex flex-wrap items-center justify-between gap-3">
-        <span>Created by <strong>RITHIK SV</strong></span>{installButton}
+      {page==='settings' && isAuthenticated && <footer className="faint mt-12">
+        <span>Created by <strong>RITHIK SV</strong></span>
       </footer>}
     </main>
     {showWorkspace && !activeTutorial && !showLogin && <ArrivalAnnouncement/>}
@@ -255,6 +258,7 @@ export function App() {
         {more.map(navLink)}
         <button type="button" className="nav-item" onClick={()=>{setMobileMore(false);openHelp();}}><CircleHelp size={18} aria-hidden="true"/><span>Help</span></button>
         {!isOffline && <button type="button" className="nav-item" onClick={()=>{setMobileMore(false);void logout();}}><LogOut size={18} aria-hidden="true"/><span>Sign out</span></button>}
+        {installItem}
       </div>}
       {phoneTabs.map(id=>navLink(main.find(item=>item.id===id)!))}
       <button type="button" className="nav-item" aria-expanded={mobileMore} aria-current={more.some(item=>item.id===active)?'page':undefined} onClick={()=>setMobileMore(!mobileMore)}>

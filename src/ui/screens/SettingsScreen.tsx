@@ -65,7 +65,7 @@ function SavedSignIns() {
   </section>;
 }
 
-export function SettingsScreen() {
+export function SettingsScreen({installButton}: {installButton?: React.ReactNode}) {
   const {logout, plannerAlertsEnabled, setPlannerAlerts} = useApp();
   const {status, change} = useSignIns();
   const [signingOut, setSigningOut] = useState(false);
@@ -96,6 +96,17 @@ export function SettingsScreen() {
       </div>
     </section>
     <ExamPushSettings/>
+    {installButton && <section className="band" aria-labelledby="settings-app">
+      <div className="band-head">
+        <h2 id="settings-app">CATlas app</h2>
+        <p>Opens from your home screen or desktop, in its own window.</p>
+      </div>
+      <div className="band-body"><div className="card u-app-card">
+        <img src="/icons/catlas-eye.svg" width="56" height="56" alt=""/>
+        <p><strong>Free, for phone and computer</strong><span>Shows your last schedule even without internet.</span></p>
+        {installButton}
+      </div></div>
+    </section>}
     <section className="band" aria-labelledby="settings-signout">
       <div className="band-head">
         <h2 id="settings-signout">This browser</h2>

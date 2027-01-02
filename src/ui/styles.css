@@ -57,7 +57,7 @@
   .skip-link:focus { top: 12px; }
   .chrome { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: env(safe-area-inset-top) 12px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
   .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px; border: 0; background: none; font-size: 1.1875rem; font-weight: 650; font-stretch: 112%; letter-spacing: -.035em; }
-  .brand img { width: 42px; height: 42px; margin: 0 -7px 0 -9px; }
+  .brand img { width: 36px; height: 36px; margin: 0 -3px 0 -4px; }
   .chrome > .nav, .chrome-foot p { display: none; }
   .chrome-foot { order: 1; margin-left: auto; display: flex; align-items: center; gap: 2px; }
   .app:not([data-shell]) .chrome-foot { order: 0; }
