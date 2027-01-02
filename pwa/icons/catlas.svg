@@ -1,11 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CATlas">
-  <rect width="512" height="512" rx="112" fill="#12282d"/>
-  <g fill="none" stroke-width="40" stroke-linejoin="round">
-    <path d="M0 150H92L190 248" stroke="#ff6a54"/>
-    <path d="M0 296H200" stroke="#6aa9ff"/>
-    <path d="M0 442H92L190 344" stroke="#f3b63a"/>
-  </g>
-  <path d="M190 128l66 58a150 150 0 0 1 108 0l66-58v170a120 120 0 1 1-240 0z" fill="#f4f8f7"/>
-  <circle cx="310" cy="296" r="62" fill="#12282d"/>
-  <circle cx="310" cy="296" r="24" fill="#5fd0b8"/>
+  <defs><radialGradient id="i" cx="256" cy="283" r="196" gradientUnits="userSpaceOnUse"><stop offset=".1" stop-color="#a6fbe9"/><stop offset=".55" stop-color="#3fd3bc"/><stop offset="1" stop-color="#0f8f83"/></radialGradient></defs>
+  <rect width="512" height="512" rx="112" fill="#000"/>
+  <path d="M112 262V134C112 106 130 98 150 113L209 157Q256 144 303 157L362 113C382 98 400 106 400 134V262A144 144 0 0 1 112 262Z" fill="url(#i)"/>
+  <path d="M256 188C300 237 300 329 256 378C212 329 212 237 256 188Z" fill="#000"/>
 </svg>

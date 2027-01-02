@@ -1,8 +1,5 @@
 /* The same neutrals and portal colours as src/ui/styles.css. The window cannot load the app's font. */
-:root { color-scheme: light dark; --bg: #fff; --hover: #eef2f1; --line: #e3e8e7; --line-2: #ccd4d3; --ink: #13211f; --ink-2: #465553; --brand: #0b6b61; --solid: #13211f; --on-solid: #fff; --vtop: #c03a28; --lms: #2560bd; --vitol: #dc9a13; --warn: #8a5200; --bad: #b3261e; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #101918; --hover: #1d2a28; --line: #243230; --line-2: #3a4b48; --ink: #e9efee; --ink-2: #b3c0be; --brand: #67cfba; --solid: #e9efee; --on-solid: #101918; --vtop: #ff8b7a; --lms: #8bb6ff; --vitol: #f0b957; --warn: #f0b957; --bad: #ff9d94; }
-}
+:root { color-scheme: dark; --bg: #000; --hover: #1e2126; --line: #24272d; --line-2: #3d424b; --ink: #fff; --ink-2: #b6bbc5; --brand: #4fd6c0; --solid: #fff; --on-solid: #000; --vtop: #ff8b7a; --lms: #8bb6ff; --vitol: #f3bd80; --warn: #f3bd80; --bad: #ff9d94; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { width: 340px; margin: 0; padding: 18px; background: var(--bg); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }

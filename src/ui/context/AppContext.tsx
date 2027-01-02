@@ -67,7 +67,6 @@ function vtopRequiresCaptcha(params: {
   return vtopResult?.state === 'sign_in_required' || vtopResult?.code === 'AUTH_EXPIRED' || vtopResult?.code === 'CAPTCHA_REQUIRED';
 }
 
-export type ThemeChoice = 'system' | 'light' | 'dark';
 
 interface AppContextType {
   activeScreen: ScreenId;
@@ -131,11 +130,7 @@ interface AppContextType {
   /** Applies one change to an exam's list. `start` is the list to use when nothing is saved yet. */
   changeStudyPlan: (examId: string, start: StudyTask[], change: (tasks: StudyTask[]) => StudyTask[]) => void;
 
-  // Theme & Preferences
-  theme: 'dark' | 'light';
-  themeChoice: ThemeChoice;
-  setThemeChoice: (choice: ThemeChoice) => void;
-  toggleTheme: () => void;
+  // Preferences
   
   // Collaborative Rooms State
   rooms: ClassRoom[];
@@ -215,42 +210,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   /** The last sync could not use the saved sign-ins, because they wait for the PIN. */
   const signInsLocked = useRef(false);
 
-  const [themeChoice, setThemeChoiceState] = useState<ThemeChoice>(() => {
-    const asked = new URLSearchParams(window.location.search).get('theme');
-    if (asked === 'light' || asked === 'dark') return asked;
-    try { const saved = localStorage.getItem('catlas-theme'); if (saved === 'light' || saved === 'dark') return saved; } catch {}
-    return 'system';
-  });
-  const [systemDark, setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  useEffect(() => {
-    const query = window.matchMedia?.('(prefers-color-scheme: dark)');
-    const follow = () => setSystemDark(query.matches);
-    query?.addEventListener?.('change', follow);
-    return () => query?.removeEventListener?.('change', follow);
-  }, []);
-  const theme = themeChoice === 'system' ? systemDark ? 'dark' : 'light' : themeChoice;
-  const setThemeChoice = useCallback((choice: ThemeChoice) => {
-    setThemeChoiceState(choice);
-    try { if (choice === 'system') localStorage.removeItem('catlas-theme'); else localStorage.setItem('catlas-theme', choice); } catch {}
-  }, []);
   const [rooms, setRooms] = useState<ClassRoom[]>(initialRooms);
   const [personalEvents, setPersonalEvents] = useState<PersonalEvent[]>([]);
   const [classroomsLoading, setClassroomsLoading] = useState(true);
   const classroomRead = useRef(0);
   const classroomPending = useRef(false);
   const invite = useRef(new URLSearchParams(window.location.search).get('join'));
-
-  // Sync theme class to document
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    } else {
-      root.classList.add('light');
-      root.classList.remove('dark');
-    }
-  }, [theme]);
 
   // Resolve directly opened pages and browser back/forward navigation.
   useEffect(() => {
@@ -1066,7 +1031,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearFeedback = useCallback(() => setFeedbackMessage(null), []);
 
-  const toggleTheme = () => setThemeChoice(theme === 'dark' ? 'light' : 'dark');
 
   const applyClassrooms = useCallback((snapshot: ClassroomSnapshot) => {
     setRooms(snapshot.rooms);
@@ -1222,10 +1186,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         decideCourse,
         undoCourseRule,
         changeStudyPlan,
-        theme,
-        themeChoice,
-        setThemeChoice,
-        toggleTheme,
         rooms,
         personalEvents,
         classroomsLoading,

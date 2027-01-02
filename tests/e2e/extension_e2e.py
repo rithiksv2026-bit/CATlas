@@ -200,10 +200,8 @@ try:
         if shots:
             for name, page in [('desktop', site), ('phone', phone)]:
                 for route in ['dashboard', 'sources', 'exams', 'calendar', 'assignments']:
-                    page.goto(f'{SITE}/{route}?theme=light'); page.wait_for_timeout(900)
+                    page.goto(f'{SITE}/{route}'); page.wait_for_timeout(900)
                     page.screenshot(path=str(shots/f'{name}-{route}.png'), full_page=True)
-                page.goto(f'{SITE}/dashboard?theme=dark'); page.wait_for_timeout(900)
-                page.screenshot(path=str(shots/f'{name}-dashboard-dark.png'), full_page=True)
 
         devices = site.evaluate("fetch('/api/v1/companion/devices').then(r=>r.json())")['devices']
         site.evaluate("id=>fetch('/api/v1/companion/devices/'+id,{method:'DELETE'})", devices[0]['id'])

@@ -4,10 +4,9 @@ import {Button} from '../components/Button.js';
 import {ExamPushSettings} from '../components/ExamPushSettings.js';
 import {PinUnlock} from '../components/PinUnlock.js';
 import {SourceMark} from '../components/Badge.js';
-import {useApp, type ThemeChoice} from '../context/AppContext.js';
+import {useApp} from '../context/AppContext.js';
 import {useSignIns} from '../savedSignIns.js';
 
-const THEMES: Array<[ThemeChoice, string]> = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
 
 function SavedSignIns() {
   const {status, change} = useSignIns();
@@ -56,7 +55,7 @@ function SavedSignIns() {
 }
 
 export function SettingsScreen() {
-  const {themeChoice, setThemeChoice, logout, plannerAlertsEnabled, setPlannerAlerts} = useApp();
+  const {logout, plannerAlertsEnabled, setPlannerAlerts} = useApp();
   const {status, change} = useSignIns();
   const [signingOut, setSigningOut] = useState(false);
   const [savingAlerts, setSavingAlerts] = useState(false);
@@ -66,10 +65,6 @@ export function SettingsScreen() {
   };
   return <div className="page" style={{maxWidth: 680, marginInline: 0, gap: 44}}>
     <h1>Settings</h1>
-    <section aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2>
-      <div className="setting"><div><h3>Theme</h3><p>System follows your device.</p></div>
-        <div className="segmented" role="group" aria-label="Theme">{THEMES.map(([id, name]) => <button key={id} type="button" aria-pressed={themeChoice === id} onClick={() => setThemeChoice(id)}>{name}</button>)}</div></div>
-    </section>
     <SavedSignIns/>
     <section aria-labelledby="settings-alerts"><h2 id="settings-alerts">Alerts</h2>
       <div className="setting"><div><h3 id="planner-alerts">Calendar alerts in Notifications</h3><p>Items due within 24 hours, all-day events on their date, and changed class reminders.</p></div>
