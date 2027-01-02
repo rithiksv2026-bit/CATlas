@@ -70,7 +70,11 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
   for (const event of events) {
     if (event.origin !== 'lms' && event.origin !== 'vitol') { shown.push(event); continue; }
     const course = portalCourseOf(event);
-    const hold = (reason: ReviewReason) => { if (!isOver(event, now)) waiting.push({event, course, reason}); };
+    const hold = (reason: ReviewReason) => {
+      // Another teacher's files on a shared course are normal. Only an assignment is worth a question then.
+      if (isOver(event, now) || (event.kind === 'material' && reason === 'teacher_differs')) return;
+      waiting.push({event, course, reason});
+    };
     const place = (row: Partial<TimetableRegistration>, matchedBy: CanonicalEvent['matchedBy']) => shown.push({...event, ...row,
       semesterId: timetable!.semesterId, semesterVerification: 'verified', matchedBy, reviewReason: undefined});
     const rule = course && ruleFor(course, rules);
@@ -98,7 +102,8 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
     const id = courseId(course);
     const entry = review.get(id) ?? {id, key: course.key, source: event.origin as 'lms' | 'vitol', title: course.title, teachers: course.teachers, reason, items: [],
       suggestedClassIds: courseCandidates({id: 0, fullname: course.title, shortname: ''}, registrations).map(row => row.classId)};
-    entry.items.push({id: event.id, title: event.title, dueAt: event.dueAt, date: event.startsOn ?? event.calendarDate, url: event.submissionUrl});
+    // A few names are enough to recognise a course.
+    if (event.kind !== 'material' || entry.items.length < 5) entry.items.push({id: event.id, title: event.title, dueAt: event.dueAt, date: event.startsOn ?? event.calendarDate, url: event.submissionUrl});
     review.set(id, entry);
   }
   return {shown, review: [...review.values()]};

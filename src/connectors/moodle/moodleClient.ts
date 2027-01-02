@@ -1,5 +1,5 @@
 import {retryAfterAt} from '../retryAfter.js';
-import { assessmentDetails, calendarLinkDates, moduleSectionTeacher, courseInstructorNames } from './assessmentHtml.js';
+import { assessmentDetails, calendarLinkDates, moduleSectionTeacher, courseInstructorNames, courseMaterials } from './assessmentHtml.js';
 import {isTransientHttpStatus,isTransientNetError,mergeCookies,inputValue} from '../portalHtml.js';
 import {MOODLE_HOSTS} from './hosts.js';
 import {MoodleError} from './moodleError.js';
@@ -175,13 +175,22 @@ export class MoodleClient {
 
   async activityTeacher(session: MoodleSession, courseId: number, moduleId: string, timeout: number) {
     if (session.host !== this.host) fail('AUTH_EXPIRED','University session belongs to another portal.');
+    return moduleSectionTeacher(await this.coursePage(session,courseId,timeout),moduleId);
+  }
+
+  async materials(session: MoodleSession, courseId: number, timeout: number) {
+    if (session.host !== this.host) fail('AUTH_EXPIRED','University session belongs to another portal.');
+    return courseMaterials(await this.coursePage(session,courseId,timeout),this.host);
+  }
+
+  private async coursePage(session: MoodleSession, courseId: number, timeout: number) {
     let html = this.coursePages.get(courseId);
     if (html === undefined) {
       html = await this.request(`/course/view.php?id=${courseId}`,session.cookies,undefined,undefined,timeout);
       // Course pages can be large. Avoid retaining an unbounded set of responses.
       if (this.coursePages.size < 10 && html.length < 512_000) this.coursePages.set(courseId,html);
     }
-    return moduleSectionTeacher(html,moduleId);
+    return html;
   }
 
   private async ajax(session: MoodleSession, resource: 'course list' | 'calendar', methodname: string, args: object, timeout: number) {

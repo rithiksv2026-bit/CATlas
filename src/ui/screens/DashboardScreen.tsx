@@ -1,4 +1,6 @@
 import React, {useMemo, useRef} from 'react';
+import eye from '../assets/cat-eye.webp';
+import {ArrivalShelf} from '../components/Arrivals.js';
 import {Button} from '../components/Button.js';
 import {Go} from '../components/Go.js';
 import {Runway} from '../components/Runway.js';
@@ -36,7 +38,8 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
   const connected = LINES.some(id => sourceReports[id]?.isConfigured || sourceReports[id]?.lastSuccessfulSyncAt);
   const today = todayName(), classDay = DAYS.includes(today) && classesOn(courses, today).length > 0;
   return <div className="page">
-    <header>
+    <header className="watch ink">
+      <img src={eye} alt="" width="2048" height="1152"/>
       <h1 className="lead">{next ? headline(next) : connected ? 'Nothing is due' : 'Connect your portals to see what is next'}</h1>
       {next && <p className="lead-sub">{next.line === 'vtop'
         ? next.event.venue ? `${next.event.venue}${next.event.seatNo ? `, seat ${next.event.seatNo}` : ''}.${next.event.reportingAt ? ` Report by ${clock(next.event.reportingAt)}.` : ''}` : 'VTOP has not published the room yet.'
@@ -50,6 +53,7 @@ export function DashboardScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
       <p>{review.length === 1 ? '1 portal course is' : `${review.length} portal courses are`} not confirmed by your VTOP timetable. Say once whether {review.length === 1 ? 'it is' : 'they are'} yours.</p>
       <Go className="btn" data-variant="outline" data-size="sm" to="deadlines">Check now</Go>
     </div>}
+    <ArrivalShelf/>
     {stops.length > 0 && <Runway stops={stops} arrived={arrived}/>}
     <div className="split">
       <section className="section" aria-labelledby="next-heading">

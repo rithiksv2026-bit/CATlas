@@ -1,6 +1,8 @@
 import React, {useState} from 'react';
 import {Button} from '../components/Button.js';
 import {Runway} from '../components/Runway.js';
+import eye from '../assets/cat-eye.webp';
+import eyeTall from '../assets/cat-eye-tall.webp';
 import {connectInstalled} from '../connect.js';
 import {istDay, upcomingStops} from '../timeline.js';
 import type {CanonicalEvent} from '../types.js';
@@ -21,6 +23,8 @@ function example(now: number): CanonicalEvent[] {
   ].map((event, index) => ({id: `example-${index}`, courseCode: '', ...event}) as unknown as CanonicalEvent);
 }
 
+const UPLOADS = [['File', 'Module 3 slides', 'Operating Systems'], ['Assignment', 'Digital Assignment 2', 'Computer Networks'], ['Link', 'Recorded lecture, Tuesday', 'Discrete Mathematics']] as const;
+
 export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}: {
   onOpenLogin: () => void; onStart: () => Promise<boolean>; onLinkCode: () => void; installButton?: React.ReactNode;
 }) {
@@ -29,29 +33,43 @@ export function LandingScreen({onOpenLogin, onStart, onLinkCode, installButton}:
   const [now] = useState(Date.now);
   const invited = new URLSearchParams(window.location.search).has('join');
   const start = async () => { setStarting(true); setFailed(false); try { setFailed(!await onStart()); } finally { setStarting(false); } };
-  return <div className="page" style={{gap: 56, paddingTop: 'clamp(12px, 6vh, 72px)'}}>
-    <section className="grid gap-6 justify-items-start">
-      <h1 className="lead" style={{fontSize: 'clamp(2.25rem, 1.3rem + 3.6vw, 4rem)', maxWidth: '19ch'}}>Your semester at VIT, two weeks at a time</h1>
-      <p className="lead-sub" style={{marginTop: 0, fontSize: '1.125rem'}}>CATlas reads VTOP, LMS and VITOL and keeps only what your own timetable confirms: every exam with its room and seat, every assignment, every quiz. You type one CAPTCHA.</p>
-      {invited && <p className="notice">Connect first, then CATlas opens the class group from your invite.</p>}
-      <div className="actions">
-        <Button size="lg" onClick={onOpenLogin}>Sign in with VTOP</Button>
-        <Button size="lg" variant="outline" isLoading={starting} onClick={() => void start()}>{connectInstalled() ? 'Connect with the extension' : 'Start without VTOP'}</Button>
+  return <div className="landing">
+    <section className="hero ink">
+      <picture><source media="(max-width: 700px)" srcSet={eyeTall}/><img className="hero-eye" src={eye} alt="" width="2048" height="1152" fetchPriority="high"/></picture>
+      <div className="hero-copy">
+        <h1>Eyes on your semester</h1>
+        <div className="hero-row">
+          <p>CATlas watches VTOP, LMS and VITOL. It tells you when an exam, a deadline or a new upload from your teachers appears.</p>
+          <div className="actions">
+            <Button size="lg" onClick={onOpenLogin}>Sign in with VTOP</Button>
+            <Button size="lg" variant="outline" isLoading={starting} onClick={() => void start()}>{connectInstalled() ? 'Connect with the extension' : 'Start without VTOP'}</Button>
+          </div>
+        </div>
+        {invited && <p>Connect first, then CATlas opens the class group from your invite.</p>}
+        {failed && <p role="alert" className="field-error">CATlas could not start right now. Check your connection and try again in a minute.</p>}
       </div>
-      {failed && <p role="alert" className="field-error">CATlas could not start right now. Check your connection and try again in a minute.</p>}
+    </section>
+    <div className="landing-body">
+      <section className="beat" aria-labelledby="uploads-title">
+        <div><h2 id="uploads-title">Your teacher uploads it. You hear about it.</h2>
+          <p>Notes, slides, assignments and quizzes show up here after the next sync, already sorted by course. Turn on reminders and your phone tells you too.</p></div>
+        <ul className="sheets" aria-label="Example uploads">{UPLOADS.map(([type, title, course]) => <li key={title}><div className="sheet">
+          <span className="sheet-type">{type}</span><strong>{title}</strong><span className="sheet-foot">{course}</span></div></li>)}</ul>
+      </section>
+      <section className="beat-wide" aria-labelledby="fortnight-title">
+        <div className="beat"><h2 id="fortnight-title">Two weeks at a glance</h2><p>Solid blocks are exams, with their room and seat. Light ones are assignments and quizzes. These are examples.</p></div>
+        <div inert><Runway stops={upcomingStops(example(now), now)} now={now}/></div>
+      </section>
+      <section className="beat-list" aria-label="How CATlas works">
+        {([['Only your courses', 'LMS and VITOL list courses you do not take. CATlas checks every teacher against your VTOP timetable and asks you once when it is unsure.'],
+          ['Your sign-in is remembered', 'Your ID and password can be saved on your own device, encrypted. After that you only type the CAPTCHA. They are never stored on a CATlas server.'],
+          ['Ready before the exam', 'Each exam has a revision list for its modules, and your schedule opens without a connection.']] as const).map(([title, text]) =>
+          <div key={title} className="beat"><h2>{title}</h2><p>{text}</p></div>)}
+      </section>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <button type="button" className="link" onClick={onLinkCode}>I have a code from my laptop</button>
         {installButton}
       </div>
-    </section>
-    <figure className="m-0 grid gap-3">
-      <div inert><Runway stops={upcomingStops(example(now), now)} now={now}/></div>
-      <figcaption className="faint">An example fortnight. Solid blocks are exams, light ones are assignments and quizzes.</figcaption>
-    </figure>
-    <section className="grid gap-x-12 gap-y-8 md:grid-cols-3" aria-label="How CATlas works">
-      <div className="section"><h2>Only your courses</h2><p className="muted">LMS and VITOL are full of courses you do not take. CATlas checks each teacher against your VTOP timetable and asks you once when it is unsure.</p></div>
-      <div className="section"><h2>Your password stays with you</h2><p className="muted">Your sign-in is encrypted on your own device and is never stored on a CATlas server. You can add a PIN.</p></div>
-      <div className="section"><h2>Ready before the exam</h2><p className="muted">Each exam has a revision list for its modules. Reminders reach your phone, and your schedule opens without a connection.</p></div>
-    </section>
+    </div>
   </div>;
 }

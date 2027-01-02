@@ -99,6 +99,8 @@ export type EventKind =
   | 'da'
   | 'quiz'
   | 'project'
+  /** A file, folder, link, page or book that a teacher put on a course page. It has no deadline. */
+  | 'material'
   | 'other';
 
 export type EventStatus =
@@ -166,6 +168,8 @@ export interface CanonicalEvent {
   timezone: string; // Defaults to Asia/Kolkata
   lastVerifiedAt: string; // ISO-8601 timestamp
   createdAt: string;
+  /** Set when a sync found this after the portal had already been read once, so it is news to the student. */
+  arrivedAt?: string;
 }
 
 export interface EventVersion {

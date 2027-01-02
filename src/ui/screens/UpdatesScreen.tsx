@@ -6,10 +6,11 @@ import { Go } from '../components/Go.js';
 import { DiffViewer } from '../components/DiffViewer.js';
 import { formatIstDateTime, safeHref } from '../format.js';
 
-type NotificationFilter = 'all' | 'rescheduled' | 'seating' | 'deadline' | 'system';
+type NotificationFilter = 'all' | 'uploads' | 'rescheduled' | 'seating' | 'deadline' | 'system';
 
 const FILTERS: ReadonlyArray<[NotificationFilter, string]> = [
   ['all', 'All types'],
+  ['uploads', 'Uploads'],
   ['rescheduled', 'Rescheduled'],
   ['seating', 'Seating'],
   ['deadline', 'Deadlines'],
@@ -21,6 +22,7 @@ export const UpdatesScreen: React.FC = () => {
     notifications,
     changes,
     events,
+    materials = [],
     markNotificationRead,
     markAllNotificationsRead,
   } = useApp();
@@ -33,6 +35,7 @@ export const UpdatesScreen: React.FC = () => {
   const filteredNotifications = notifications.filter((notif) => {
     if (notif.isRead !== showHistory) return false;
     if (activeFilter === 'all') return true;
+    if (activeFilter === 'uploads') return notif.notificationType === 'new_event' && materials.some(item => item.id === notif.eventId);
     if (activeFilter === 'rescheduled') return notif.notificationType === 'schedule_changed' || notif.notificationType === 'event_cancelled';
     if (activeFilter === 'seating') return notif.notificationType === 'seating_allotted';
     if (activeFilter === 'deadline') return ['deadline_moved', 'new_event', 'planner_due', 'planner_rescheduled'].includes(notif.notificationType);
@@ -143,25 +146,30 @@ export const UpdatesScreen: React.FC = () => {
             const isReschedule = notif.notificationType === 'schedule_changed';
             const isCancelled = notif.notificationType === 'event_cancelled';
             const isSeating = notif.notificationType === 'seating_allotted';
-            const linkedEvent = events.find(event => event.id === notif.eventId);
-            const portalLink = linkedEvent?.origin === 'lms' || linkedEvent?.origin === 'vitol'
+            const linkedEvent = [...events, ...materials].find(event => event.id === notif.eventId);
+            const isUpload = linkedEvent?.kind === 'material';
+            const portalLink = isUpload ? undefined : linkedEvent?.origin === 'lms' || linkedEvent?.origin === 'vitol'
               ? linkedEvent.submissionUrl : undefined;
             const isPlanner = notif.notificationType === 'planner_due' || notif.notificationType === 'planner_rescheduled';
             const relatedChanges = isReschedule ? changes.filter(change => change.eventId === notif.eventId) : [];
 
-            const tagTone = isCancelled ? 'bad' : isReschedule ? 'warn' : isSeating ? 'info' : undefined;
+            const tagTone = isCancelled ? 'bad' : isReschedule ? 'warn' : isSeating || isUpload ? 'info' : undefined;
             const tagLabel = isCancelled
               ? 'Cancelled'
               : isReschedule
               ? (linkedEvent?.origin === 'vtop' ? 'Exam rescheduled' : 'Schedule updated')
               : isSeating
               ? 'Seating allotted'
+              : isUpload
+              ? 'New upload'
               : isPlanner
               ? 'Calendar alert'
               : 'Academic update';
 
             const dest = linkedEvent?.origin === 'vtop'
               ? {to: 'exam-detail' as const, params: {eventId: linkedEvent.id}, label: 'Exam details'}
+              : isUpload
+              ? {to: 'course-detail' as const, params: {courseCode: linkedEvent!.courseCode}, label: 'Open course material'}
               : linkedEvent?.origin === 'lms'
               ? {to: 'assignments' as const, label: 'Assignments'}
               : linkedEvent?.origin === 'vitol'

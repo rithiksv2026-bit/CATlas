@@ -1,5 +1,6 @@
 import {MOODLE_HOSTS} from '../connectors/moodle/hosts.js';
 import type {AcademicCalendarEntry, CanonicalEvent, EventKind, PortalCourse, ReviewReason} from '../domain/types.js';
+import {MATERIAL_TYPES} from '../connectors/moodle/materialTypes.js';
 import {computeMaterialHash} from '../domain/crypto.js';
 import type {AcademicSource, CompanionCalendar, CompanionEvent, CompanionUpload} from './types.js';
 
@@ -16,7 +17,7 @@ const hosts: Record<AcademicSource, readonly string[]> = {
   lms: [MOODLE_HOSTS.lms],
   vitol: [MOODLE_HOSTS.vitol, MOODLE_HOSTS.vitolcc1, MOODLE_HOSTS.vitolcc2],
 };
-const kinds: Record<AcademicSource, readonly EventKind[]> = {vtop: ['cat', 'fat', 'exam'], lms: ['da'], vitol: ['quiz']};
+const kinds: Record<AcademicSource, readonly EventKind[]> = {vtop: ['cat', 'fat', 'exam'], lms: ['da', 'material'], vitol: ['quiz']};
 
 const SEMESTER = /^CH\d{8,12}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -57,15 +58,16 @@ function instant(row: Raw, field: string) {
   const time = Date.parse(value);
   return Number.isFinite(time) ? new Date(time).toISOString() : bad(field);
 }
-function activityUrl(row: Raw, host: string, source: AcademicSource) {
+function activityUrl(row: Raw, host: string, source: AcademicSource, kind: EventKind) {
   const value = text(row, 'submissionUrl', 300);
   if (!value) return undefined;
   if (source === 'vtop') return bad('submissionUrl');
   let url: URL;
   try { url = new URL(value); } catch { return bad('submissionUrl'); }
   const id = url.searchParams.get('id') ?? '';
-  const path = `/mod/${source === 'lms' ? 'assign' : 'quiz'}/view.php`;
-  if (url.origin !== `https://${host}` || url.username || url.password || url.pathname !== path || !/^[1-9]\d{0,11}$/.test(id)) return bad('submissionUrl');
+  const types: readonly string[] = kind === 'material' ? MATERIAL_TYPES : [source === 'lms' ? 'assign' : 'quiz'];
+  const path = url.pathname;
+  if (url.origin !== `https://${host}` || url.username || url.password || !types.some(type => path === `/mod/${type}/view.php`) || !/^[1-9]\d{0,11}$/.test(id)) return bad('submissionUrl');
   return `${url.origin}${path}?id=${id}`;
 }
 
@@ -95,7 +97,7 @@ function readEvent(value: unknown, source: AcademicSource, host: string): Compan
     courseTitle: text(row, 'courseTitle', 300),
     faculty: text(row, 'faculty', 200),
     slot: text(row, 'slot', 60),
-    submissionUrl: activityUrl(row, host, source),
+    submissionUrl: activityUrl(row, host, source, kind),
     semesterId: text(row, 'semesterId', 16, SEMESTER),
     semesterVerification: row.semesterVerification === 'verified' ? 'verified' : source === 'vtop' ? undefined : 'unverified',
     ...(source === 'vtop' ? {} : {

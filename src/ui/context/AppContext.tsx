@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {pagePath, readPageRoute, type RouteParams} from '../../pageRoute.js';
 import {clearOfflineSchedule, offlineScheduleKey, readOfflineSchedule, updateOfflineSchedule, saveOfflineSchedule} from '../offlineSchedule.js';
 import {currentExamSubscription} from '../components/ExamPushSettings.js';
@@ -88,7 +88,9 @@ interface AppContextType {
   loginVtop: (params: VtopLoginFields) => Promise<{ success: boolean; syncSuccess?: boolean; message?: string; error?: string; eventCount?: number }>;
   
   // Real API state
+  /** Exams, assignments and quizzes. Course material has no date, so it is kept apart. */
   events: CanonicalEvent[];
+  materials?: CanonicalEvent[];
   academicCalendar: AcademicCalendarEntry[];
   academicCalendarGroups: AcademicCalendarGroup[];
   academicCalendarGroupId: string;
@@ -168,6 +170,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedCourseCode, setSelectedCourseCode] = useState<string | null>(null);
   
   const [events, setEvents] = useState<CanonicalEvent[]>([]);
+  const datedEvents = useMemo(() => events.filter(event => event.kind !== 'material'), [events]);
+  const materials = useMemo(() => events.filter(event => event.kind === 'material'), [events]);
   const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarEntry[]>([]);
   const [academicCalendarGroups, setAcademicCalendarGroups] = useState<AcademicCalendarGroup[]>(DEFAULT_CALENDAR_GROUPS);
   const [academicCalendarGroupId, setAcademicCalendarGroupId] = useState('ALL');
@@ -1184,7 +1188,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         logout,
         fetchVtopCaptcha,
         loginVtop,
-        events,
+        events: datedEvents,
+        materials,
         academicCalendar,
         academicCalendarGroups,
         academicCalendarGroupId,

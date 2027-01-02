@@ -1,9 +1,10 @@
-import {afterEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {LmsConnector} from '../src/connectors/lms/lmsConnector.js';
 import {VitolConnector} from '../src/connectors/vitol/vitolConnector.js';
 import {MoodleClient,MoodleError} from '../src/connectors/moodle/moodleClient.js';
 import {assessmentDetails} from '../src/connectors/moodle/assessmentHtml.js';
 
+beforeEach(()=>{vi.spyOn(MoodleClient.prototype,'materials').mockResolvedValue([]);});
 afterEach(()=>vi.restoreAllMocks());
 const options={studentId:'STUDENT_A',timetable:{semesterId:'CH202600001',registrations:[{courseCode:'TEST1001',classId:'CH01',faculty:'Iris Example'}]}};
 const activity=(id:number)=>({id,name:'DA '+id,component:'mod_assign',eventtype:'due',timestart:2000000000,course:{id:7,shortname:'TEST1001'},action:{url:'/mod/assign/view.php?id='+id}});

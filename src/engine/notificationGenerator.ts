@@ -34,6 +34,17 @@ export class NotificationGenerator {
     });
   }
 
+  /** One message for each course, however many files the teacher added. */
+  public notifyUploads(items: CanonicalEvent[]): void {
+    const first = items[0];
+    if (!first) return;
+    const course = first.courseTitle || first.courseCode;
+    const title = items.length === 1 ? `New in ${course}` : `${items.length} new uploads in ${course}`;
+    const names = items.slice(0, 3).map(item => item.title).join(', ');
+    const body = items.length > 3 ? `${names} and ${items.length - 3} more` : names;
+    this.dispatch(first.ownerUserId, first.id, first.currentVersion, 'new_event', title, body, {courseCode: first.courseCode});
+  }
+
   public notifyChangedEvent(
     updated: CanonicalEvent,
     previous: CanonicalEvent,

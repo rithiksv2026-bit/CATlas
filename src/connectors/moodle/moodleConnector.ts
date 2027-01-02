@@ -4,7 +4,7 @@ import type {ISourceConnector,SourceAuthSession,SourceStatusReport,SyncOptions,S
 import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession,CalendarCoverage} from './moodleClient.js';
 import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
 import {courseCandidates,matchCourses,sameFacultyLabel,matchCourseSubjects,publishedTeachers,stripStaffIdentifier,combineClasses} from './matchCourses.js';
-import {officialActivityUrl} from './assessmentHtml.js';
+import {officialActivityUrl,type CourseMaterial} from './assessmentHtml.js';
 import {eachLimit,lookahead} from '../concurrency.js';
 
 /** Parallel page reads per student and portal. Kept low so that one sync stays gentle on the university. */
@@ -62,6 +62,9 @@ function activityLink(raw: unknown, host: string, activity: 'assign' | 'quiz'): 
     return undefined;
   }
 }
+
+const MATERIAL_COURSES=14, MATERIAL_LIMIT=250;
+const moduleNumber=(event:CanonicalEvent)=>Number(event.sourceEventId.split(':').at(-1));
 
 /** Shared Moodle protocol, isolated instance and cookie jar for each app user and source. */
 export class MoodleConnector implements ISourceConnector<RawAssignmentItem & RawQuizItem> {
@@ -386,6 +389,40 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           :explicitConflicts.has(id)?'teacher_differs':!teachers.length||(ambiguousModules.has(id)&&!moduleTeachers.has(id))?'teacher_missing':'teacher_differs';
         return {...event,semesterVerification:'unverified',personalCalendarVerified,portalCourse,reviewReason};
       });
+      if(this.id==='lms'){
+        const found=new Map<number,CourseMaterial[]>();
+        // Assignments were read by now. A course page that fails must not lose them.
+        let stopped=false;
+        await eachLimit(relevant.slice(0,MATERIAL_COURSES),PORTAL_CONCURRENCY,async course=>{
+          if(stopped)return;
+          if(Date.now()>=budget){markPartial('the sync time limit was reached');return;}
+          try{found.set(course.id,await client.materials(session,course.id,timeout()));}
+          catch(error){
+            if(error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code))stopped=true;
+            if(error instanceof MoodleError && error.code==='RATE_LIMITED')this.retryAfterAt=error.retryAfterAt;
+            markPartial('some course pages could not be read');
+          }
+        });
+        if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
+        const materials=relevant.flatMap(course=>(found.get(course.id)??[]).flatMap((material):CanonicalEvent[]=>{
+          const teachers=publishedTeachers(course.teachers);
+          const named=material.sectionTeacher && teachers.find(name=>sameFacultyLabel(name,material.sectionTeacher!));
+          // On a shared page only a section that carries a teacher's name says whose material it is.
+          const own=sharedCourses.has(course.id) && named ? [stripStaffIdentifier(named)] : teachers;
+          const registration=sharedCourses.has(course.id)
+            ? named ? matchCourses([{...course,teachers:own.join('\n')}],registrations,true).get(course.id) : undefined
+            : matched.get(course.id);
+          const event=EventNormalizer.normalizeMaterial({sourceEventId:`lms:${this.host}:material:${material.moduleId}`,title:material.title,
+            courseCode:course.fullname.match(/\b[A-Z]{2,6}\d{3,4}[A-Z]?\b/i)?.[0]?.toUpperCase() || 'UNKNOWN',courseTitle:course.fullname.slice(0,300),
+            classId:`COURSE-${course.id}`,url:`https://${this.host}/mod/${material.type}/view.php?id=${material.moduleId}`},options.studentId,fetchedAt);
+          const portalCourse={key:`${this.host}/${course.id}`,title:course.fullname.slice(0,300),teachers:own};
+          if(registration)return [{...event,...registration,semesterId:timetable?.semesterId,semesterVerification:'verified',personalCalendarVerified:true,portalCourse,matchedBy:'teacher'}];
+          const reviewReason:ReviewReason=teachersUnread.has(course.id)?'unchecked':!teachers.length||(sharedCourses.has(course.id)&&!named)?'teacher_missing':'teacher_differs';
+          return [{...event,semesterVerification:'unverified',personalCalendarVerified:false,portalCourse,reviewReason}];
+        }));
+        // Moodle numbers modules in the order they were added, so the newest stay when there are too many.
+        normalizedEvents.push(...materials.sort((a,b)=>moduleNumber(b)-moduleNumber(a)).slice(0,MATERIAL_LIMIT));
+      }
       if(timetable?.semesterId && timetable.semesterId!==this.syncedSemester)this.matchedCourses=undefined;
       if(enrolled && !partial) this.matchedCourses=[...matched].map(([id,registration])=>({...registration,url:`https://${this.host}/course/view.php?id=${id}`}));
       else if(matched.size) this.matchedCourses=[...matched].map(([id,registration])=>({...registration,url:`https://${this.host}/course/view.php?id=${id}`}));
@@ -398,7 +435,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
       if(process.env.VERCEL==='1' && partial)console.info(JSON.stringify({event:'moodle_partial_sync',source:this.id,reasons:[...incomplete],calendarFallback:fallback,calendarCount:candidates.length,enrolledCount:enrolled?.length,matchedCount:matched.size,unmatchedCount:unmatched,mappingStates:this.courseMapping?.reduce((counts,course)=>({...counts,[course.state]:(counts[course.state]??0)+1}),{} as Record<string,number>)}));
       // Items waiting for the student's review were read correctly. They are not a sync problem.
       this.lastErrorCode=undefined;
-      this.status=partial?'degraded':'live_synced';this.itemsDetected=normalizedEvents.length;
+      this.status=partial?'degraded':'live_synced';this.itemsDetected=items.length;
       return {source:this.id,success:true,items,normalizedEvents,isPartial:partial,sourceStatus:this.status,connectionMethod:'attended_session',fetchedAt};
     }catch(error){
       if(this.session!==session)return {source:this.id,success:false,items:[],normalizedEvents:[],isPartial:false,errorClassification:'AUTH_EXPIRED',errorMessage:'Source was disconnected during synchronization.',sourceStatus:this.status,connectionMethod:'unconfigured',fetchedAt};

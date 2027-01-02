@@ -4,7 +4,7 @@ import ReactDOM from 'react-dom/client';
 import { App } from './App.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { AppProvider } from './context/AppContext.js';
-import '@fontsource-variable/hanken-grotesk/wght.css';
+import '@fontsource-variable/mona-sans/wdth.css';
 import './styles.css';
 
 const rootElement = document.getElementById('root');

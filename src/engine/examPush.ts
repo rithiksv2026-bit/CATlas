@@ -72,11 +72,13 @@ function alertPayload(repo:AcademicEventRepository,owner:string,notification:Not
   const event=repo.getAllEvents(owner).find(item=>item.id===notification.eventId);
   if(!event||event.ownerUserId!==owner||!repo.academicPushEligible(owner,event.id)||event.currentVersion!==notification.eventVersion)return;
   if(event.status==='completed'||(event.status==='cancelled'&&notification.notificationType!=='event_cancelled'))return;
-  const url=event.origin==='lms'?'/assignments':event.origin==='vitol'?'/quizzes':'/calendar';
+  const material=event.kind==='material';
+  const url=material?'/dashboard':event.origin==='lms'?'/assignments':event.origin==='vitol'?'/quizzes':'/calendar';
   const label=event.origin==='lms'?'assignment':event.origin==='vitol'?'quiz':'exam';
   if(notification.notificationType==='new_event'||notification.notificationType==='quiz_published'){
     if(event.dueAt&&Date.parse(event.dueAt)<=now)return;
     if(event.origin==='vtop'&&examReminderAt(event)!==undefined&&examReminderAt(event)!+day<=now)return;
+    if(material)return {title:'New upload in LMS',body:'A teacher added course material. Open CATlas to see it.',url,tag};
     return {title:'New '+label,body:'New academic work was found in your latest sync. Open CATlas for details.',url,tag};
   }
   const title=notification.notificationType==='deadline_moved'?'Deadline updated':notification.notificationType==='seating_allotted'?'Exam seating updated':notification.notificationType==='event_cancelled'?'Assessment cancelled':'Academic schedule updated';

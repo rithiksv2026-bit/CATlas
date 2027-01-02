@@ -16,7 +16,7 @@ beforeAll(async()=>{
   base=`http://127.0.0.1:${(server.address() as any).port}`;
 });
 afterAll(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));});
-beforeEach(()=>{appSessions.clear();repository.clearAll();vi.spyOn(MoodleClient.prototype,'login').mockRejectedValue(new MoodleError('AUTH_EXPIRED','Synthetic portal rejection'));});
+beforeEach(()=>{appSessions.clear();repository.clearAll();vi.spyOn(MoodleClient.prototype,'login').mockRejectedValue(new MoodleError('AUTH_EXPIRED','Synthetic portal rejection'));vi.spyOn(MoodleClient.prototype,'materials').mockResolvedValue([]);});
 afterEach(()=>vi.restoreAllMocks());
 function loginSession(token:string,student:string,createdAt=Date.now()) {
   const session={token,user:{id:student,studentId:student,name:'Synthetic Student',vtopConnected:false},createdAt};

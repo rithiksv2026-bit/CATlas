@@ -63,8 +63,8 @@ export class ChangeDetector {
       };
       this.repository.saveVersion(versionRecord);
 
-      // Trigger initial new_event notification
-      this.notificationGenerator.notifyNewEvent(incoming);
+      // Course material is announced once for each course, after the whole batch.
+      if (incoming.kind !== 'material') this.notificationGenerator.notifyNewEvent(incoming);
 
       return {
         hasChanged: true,
@@ -274,16 +274,26 @@ export class ChangeDetector {
     const scopeKey=(event:CanonicalEvent)=>JSON.stringify([event.origin,event.ownerUserId,event.semesterId??null]);
     const latestByScope=new Map<string,number>();
 
+    const isNews = this.newsFilter(incomingEvents);
+    const uploads = new Map<string, CanonicalEvent[]>();
+
     for (const ev of incomingEvents) {
+      if (isNews(ev)) ev.arrivedAt = new Date().toISOString();
       const scope=scopeKey(ev),time=Date.parse(ev.lastVerifiedAt);
       if(Number.isFinite(time))latestByScope.set(scope,Math.max(latestByScope.get(scope)??-Infinity,time));
       seenSourceIds.add(JSON.stringify([scope,ev.sourceEventId]));
       const diff = this.processEvent(ev);
       diffs.push(diff);
+      if (diff.isNew && ev.kind === 'material' && ev.arrivedAt && ev.semesterVerification === 'verified') {
+        const key = ev.portalCourse?.key ?? ev.classId;
+        uploads.set(key, [...uploads.get(key) ?? [], ev]);
+      }
       if (diff.isNew) itemsAdded++;
       else if (diff.hasChanged) itemsUpdated++;
       else itemsUnaltered++;
     }
+
+    for (const items of uploads.values()) this.notificationGenerator.notifyUploads(items);
 
     // Conservative missing row handling:
     // If a full scan completed successfully, check if any previously scheduled event for this source was absent.
@@ -316,6 +326,27 @@ export class ChangeDetector {
       itemsUnaltered,
       notificationsGenerated: itemsAdded + itemsUpdated,
       diffs,
+    };
+  }
+
+  /**
+   * Moodle does not say when something was uploaded. The first read of a portal is therefore the starting point:
+   * only what appears after it is news. In a course that CATlas starts to read later, an item is news
+   * when Moodle numbered it after everything already known.
+   */
+  private newsFilter(incoming: CanonicalEvent[]): (event: CanonicalEvent) => boolean {
+    const owner = incoming[0]?.ownerUserId;
+    if (!incoming.some(event => event.origin === 'lms' || event.origin === 'vitol')) return () => false;
+    const saved = this.repository.getAllEvents(owner).filter(event => event.origin === 'lms' || event.origin === 'vitol');
+    const known = new Set(saved.map(event => event.sourceEventId));
+    const materials = saved.filter(event => event.kind === 'material');
+    const courses = new Set(materials.map(event => event.portalCourse?.key));
+    const number = (event: CanonicalEvent) => Number(event.sourceEventId.split(':').at(-1));
+    const latest = Math.max(0, ...materials.map(number));
+    return event => {
+      if (known.has(event.sourceEventId)) return false;
+      if (event.kind !== 'material') return saved.some(item => item.origin === event.origin && item.kind !== 'material');
+      return materials.length > 0 && (courses.has(event.portalCourse?.key) || number(event) > latest);
     };
   }
 

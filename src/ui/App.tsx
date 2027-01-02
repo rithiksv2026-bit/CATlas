@@ -22,6 +22,7 @@ import {Button} from './components/Button.js';
 import {Go} from './components/Go.js';
 import {InstallAppInstructions,useAppInstall} from './components/InstallApp.js';
 import {SyncButton} from './components/SyncButton.js';
+import {ArrivalAnnouncement} from './components/Arrivals.js';
 import {UpdateNotice} from './components/UpdateNotice.js';
 import {officialVtopUrl} from './vtop.js';
 import {formatRelativeAge} from './format.js';
@@ -189,8 +190,9 @@ export function App() {
 
   // Hold on a plain shell until the first workspace answer, so that the start page does not flash.
   if (!startupComplete && isLoading && page!=='not-found' && !isHelp) return <main className="main"><Loading/></main>;
+  const landing=isLanding && !isLoading && !isOffline;
   const more=[...main,...tools].filter(item=>!phoneTabs.includes(item.id));
-  return <div className="app" data-shell={showWorkspace || undefined} data-tutorial={activeTutorial?.id}>
+  return <div className="app" data-shell={showWorkspace || undefined} data-landing={landing || undefined} data-tutorial={activeTutorial?.id}>
     <a href="#main-content" className="skip-link">Skip to content</a>
     <InstallAppInstructions open={appInstall.showInstructions} onClose={appInstall.closeInstructions}/>
     <VtopConnectModal isOpen={showLogin} syncAll={loginTarget==='all'} onClose={()=>setLoginTarget(null)}
@@ -207,7 +209,7 @@ export function App() {
       <span role={feedbackMessage.type==='error' || feedbackMessage.type==='warning' ? 'alert' : 'status'}>{feedbackMessage.text}</span>
       <button type="button" className="icon-btn" onClick={clearFeedback} aria-label="Dismiss feedback"><X size={17} aria-hidden="true"/></button>
     </div>}
-    <header className="chrome">
+    <header className="chrome ink">
       <Go to={isAuthenticated?'dashboard':'landing'} className="brand no-underline" aria-label="CATlas">
         <img src="/icons/catlas-atlas-192.png" width="28" height="28" alt=""/><span>CATlas</span>
       </Go>
@@ -253,6 +255,7 @@ export function App() {
         <span>Created by <strong>RITHIK SV</strong></span>{installButton}
       </footer>}
     </main>
+    {showWorkspace && !activeTutorial && !showLogin && <ArrivalAnnouncement/>}
     {activeTutorial && tutorialStep!==null &&
       <AppTutorial step={tutorialStep} onStep={setTutorialStep} onClose={closeTutorial} onHelp={openHelp}/>}
     {showWorkspace && <nav ref={mobileNavRef} className="tabbar" aria-label="Mobile navigation">

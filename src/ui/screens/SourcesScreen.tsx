@@ -14,7 +14,7 @@ type Portal = 'vtop' | 'lms' | 'vitol';
 const INTERNAL_PORTAL_DIAGNOSTICS = /VTOP account discovery is required|Some course or calendar details|Using the current and next month|no confirmed VTOP semester match|could not be refreshed|VTOP timetable unavailable|Sync again to continue reading|Source not connected/i;
 const ABOUT: Record<Portal, string> = {
   vtop: 'Your timetable, exams, rooms and seats. It also decides which LMS and VITOL work is yours.',
-  lms: 'Digital assignments and their deadlines.',
+  lms: 'Assignments, deadlines and the files your teachers upload.',
   vitol: 'Online quizzes and their opening and closing times.',
 };
 

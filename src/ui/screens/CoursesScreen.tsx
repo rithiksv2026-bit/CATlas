@@ -8,7 +8,8 @@ import {StopList} from '../components/StopList.js';
 import {WeekTimetable} from '../components/WeekTimetable.js';
 import {useApp} from '../context/AppContext.js';
 import {buildCourses, clock, isPastExam, teacherName, type Course} from '../courses.js';
-import {safeHref} from '../format.js';
+import {arrivalType} from '../arrivals.js';
+import {formatRelativeAge, safeHref} from '../format.js';
 import {dayName, upcomingStops} from '../timeline.js';
 import {ExamTable} from './ExamsScreen.js';
 
@@ -64,10 +65,12 @@ function Rule({rule, undo, disabled}: {rule: {id: string; title: string; teacher
 const MATCHED = {teacher: 'Same teacher as on VTOP', term: 'Same course and term, no teacher named on VITOL', learned: 'You confirmed it'} as const;
 
 export function CourseDetailScreen() {
-  const {selectedCourseCode, isLoading, courseRules = [], undoCourseRule, isOffline, sourceReports} = useApp();
+  const {selectedCourseCode, materials = [], isLoading, courseRules = [], undoCourseRule, isOffline, sourceReports} = useApp();
   const course = useCourses().find(item => item.code === selectedCourseCode);
   const back = <Go className="link justify-self-start" to="courses"><ArrowLeft size={16} aria-hidden="true"/>All courses</Go>;
   if (!course) return <div className="page">{back}<h1>{isLoading ? 'Loading course…' : 'This course is not on your timetable'}</h1></div>;
+  const files = materials.filter(item => item.courseCode === course.code)
+    .sort((a, b) => Number(b.sourceEventId.split(':').at(-1)) - Number(a.sourceEventId.split(':').at(-1)));
   const stops = upcomingStops(course.work), exams = course.exams.filter(exam => !isPastExam(exam));
   const links = [...new Map(course.work.flatMap(event => {
     const portal = portalCourseOf(event);
@@ -88,6 +91,12 @@ export function CourseDetailScreen() {
           {exams.length ? <ExamTable exams={exams} oneCourse/> : <p className="muted">VTOP has not published an upcoming exam for this course.</p>}</section>
         <section className="section" aria-labelledby="course-work"><h2 id="course-work">Deadlines</h2>
           {stops.length ? <StopList stops={stops}/> : <p className="muted">Nothing is due for this course.</p>}</section>
+        {files.length > 0 && <section className="section" aria-labelledby="course-files"><div className="section-head"><h2 id="course-files">Course material</h2><span className="faint">Newest first</span></div>
+          <ul className="rows">{files.map(item => <li key={item.id} className="row" data-event-id={item.id}>
+            <span className="row-time">{arrivalType(item)}</span>
+            {safeHref(item.submissionUrl) ? <a className="row-title" href={safeHref(item.submissionUrl)} target="_blank" rel="noopener noreferrer">{item.title}</a> : <span className="row-title">{item.title}</span>}
+            {item.arrivedAt && <span className="small muted">Added {formatRelativeAge(Date.parse(item.arrivedAt))}</span>}
+          </li>)}</ul></section>}
       </div>
       <div className="stack">
         <section className="section" aria-labelledby="course-classes"><h2 id="course-classes">Classes</h2>

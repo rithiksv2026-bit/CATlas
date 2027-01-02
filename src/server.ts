@@ -597,7 +597,7 @@ for(const [route,source] of [['exams','vtop'],['assignments','lms'],['quizzes','
   app.get(`/api/v1/${route}`, handleAsync(async(req,res)=>{
     const session=await requireSession(req,res); if(!session)return;
     const data=await studentRepository(session);
-    const events=visibleEvents(session,data).filter(event=>event.origin===source);
+    const events=visibleEvents(session,data).filter(event=>event.origin===source && event.kind!=='material');
     const report=personalSourceStatus(session,data)[source];
     return res.json({success:true,source,count:events.length,events,
       semesterId:report.semesterId ?? null, sourceStatus:report.status,
