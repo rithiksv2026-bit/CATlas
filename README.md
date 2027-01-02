@@ -20,11 +20,16 @@ VTOP serves either a picture CAPTCHA or Google reCAPTCHA. reCAPTCHA can only be 
 - `npm run build:extension` writes `extension/dist` (load it unpacked) and `pwa/catlas-connect.zip` (the download in Sources). `CATLAS_API` and `CATLAS_ORIGINS` point a build at another deployment.
 - It reads a portal when the student visits it signed in and the last read is over 30 minutes old, on **Sync now**, and about every 45 minutes while the browser is running (LMS and VITOL without a tab, VTOP through an open signed-in tab). It cannot read while the browser is not running or the portal is signed out. The academic calendar is read once a day.
 - Linking uses a one-time code (50 random bits, ten minutes). The browser then holds a revocable device token. The server stores only hashes of both.
+- `tests/e2e/saved-logins.mjs` tests saved sign-ins and staying signed in the same way, with Node Playwright.
 - `npm run test:extension` drives real Chromium against fictional portals (needs Python Playwright, Chromium and openssl).
 
 ### Saved sign-ins
 
-The website and the extension can each remember the VTOP sign-in, and a separate LMS or VITOL one, on the device (`src/vault/credentialVault.ts`). Sign-ins are encrypted with AES-GCM under a key that the browser will not export, and an optional 6 to 12 digit PIN adds a second lock with growing waits after wrong guesses. They are never stored on the server. The student always types the CAPTCHA, and a password that a portal refused is not sent again until it changes. The vault does not protect against malware or another person using the same unlocked browser profile.
+The website and the extension can each remember the VTOP sign-in, and a separate LMS or VITOL one, on the device (`src/vault/credentialVault.ts`). Sign-ins are encrypted with AES-GCM under a key that the browser will not export, and an optional 6 to 12 digit PIN adds a second lock with growing waits after wrong guesses. They are never stored on the server. The student always types the CAPTCHA, and a password that a portal refused is not sent again until it changes.
+
+The extension takes LMS and VITOL sign-ins from the student's own VTOP credentials page and fills them in on those portals' sign-in pages. If a portal refuses one, the page says so. The password that the student then signs in with is saved instead, and VTOP's never replaces it. "Delete all" in the extension stops this until the student adds a sign-in again.
+
+VTOP signs out idle students. The extension, and an open CATlas tab for the website's own VTOP session, open VTOP's start page every five minutes for up to eight hours after the student's last visit. They never sign in to VTOP by themselves, so a session that VTOP has ended needs the student and the CAPTCHA again. The vault does not protect against malware or another person using the same unlocked browser profile.
 
 ### Phone bookmark
 

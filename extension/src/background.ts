@@ -1,6 +1,6 @@
 import type {VerifiedTimetable} from '../../src/connectors/types.js';
 import {CredentialVault, indexedDbStorage} from '../../src/vault/credentialVault.js';
-import type {ReadResult} from './read.js';
+import {vtopAccount, type ReadResult} from './read.js';
 import {sessionPin} from './sessionPin.js';
 import {isSignInPage, portalUrls, sourceOf, type ConnectStatus, type ControlMessage, type LoginReply, type OffscreenRequest, type PortalContext, type PortalMessage, type PortalStatus, type Source} from './messages.js';
 
@@ -9,16 +9,20 @@ declare const __CATLAS_ORIGINS__: string[];
 
 const FRESH_MS = 30 * 60_000;
 const REFRESH_MINUTES = 45;
+// VTOP signs out an idle student. While this browser is open, CATlas counts as activity for a working day after the last visit.
+const AWAKE_MINUTES = 5;
+const AWAKE_MS = 8 * 60 * 60_000;
+const TYPED_MS = 5 * 60_000;
 const sources: Source[] = ['vtop', 'lms', 'vitol'];
-interface Saved {token?: string; workspace?: string; /** Fingerprints of the portal accounts that this link reads. */ accounts?: Record<string, string>; portals?: ConnectStatus['portals']; timetable?: VerifiedTimetable; vitolHost?: string; calendarAt?: number; /** Portals that refused the saved login. It is not tried again until it changes. */ rejected?: Source[]}
-interface Working {opened?: Record<string, Source>; forced?: Source[]; /** LMS and VITOL wait for VTOP's timetable. */ afterVtop?: boolean; signInTab?: number}
+interface Saved {token?: string; workspace?: string; /** Fingerprints of the portal accounts that this link reads. */ accounts?: Record<string, string>; portals?: ConnectStatus['portals']; timetable?: VerifiedTimetable; vitolHost?: string; calendarAt?: number; /** Portals that refused the saved login. It is not tried again until it changes. */ rejected?: Source[]; /** The student deleted the saved sign-ins, so VTOP's published ones are not collected again. */ autofillOff?: boolean}
+interface Working {opened?: Record<string, Source>; forced?: Source[]; /** LMS and VITOL wait for VTOP's timetable. */ afterVtop?: boolean; signInTab?: number; /** When the student last opened a signed-in VTOP page. */ vtopUsed?: number; /** Just typed on a portal's sign-in page. Memory only. */ typed?: {source: Source; tab: number; at: number; username: string; password: string}}
 const vault = new CredentialVault(indexedDbStorage(), sessionPin);
 
 // Page scripts and content scripts must not be able to read the device token.
 void chrome.storage.local.setAccessLevel?.({accessLevel: 'TRUSTED_CONTEXTS'});
 
-const saved = () => chrome.storage.local.get(['token', 'workspace', 'accounts', 'portals', 'timetable', 'vitolHost', 'calendarAt', 'rejected']) as Promise<Saved>;
-const working = () => chrome.storage.session.get(['opened', 'forced', 'afterVtop', 'signInTab']) as Promise<Working>;
+const saved = () => chrome.storage.local.get(['token', 'workspace', 'accounts', 'portals', 'timetable', 'vitolHost', 'calendarAt', 'rejected', 'autofillOff']) as Promise<Saved>;
+const working = () => chrome.storage.session.get(['opened', 'forced', 'afterVtop', 'signInTab', 'vtopUsed', 'typed']) as Promise<Working>;
 
 // Storage updates are read-modify-write, and three portals can report at the same moment.
 let queue: Promise<unknown> = Promise.resolve();
@@ -67,7 +71,7 @@ async function pair(code: string) {
     if (!data?.success || !data.token) return {success: false, message: data?.message ?? 'CATlas could not link this browser. Try again.'};
     const previous = (await saved()).token;
     // The new link may belong to another student who uses this browser, so the old link's timetable and sign-ins go with it.
-    if (previous) { await chrome.storage.local.clear(); await vault.clear(); }
+    if (previous) { await forgetStudent(); }
     await chrome.storage.local.set({token: data.token, workspace: data.workspace, portals: {}, calendarAt: 0});
     if (previous) { void api('unlink', {}, previous).catch(() => {}); }
     void syncAll();
@@ -75,11 +79,17 @@ async function pair(code: string) {
   } catch { return {success: false, message: 'CATlas is not reachable. Check your connection and try again.'}; }
 }
 
+/** Everything about one student, including what is only in memory. */
+async function forgetStudent() {
+  await chrome.storage.local.clear();
+  await chrome.storage.session.clear();
+  await vault.clear();
+}
+
 async function unlink() {
   const {token} = await saved();
   if (token) await api('unlink', {}, token).catch(() => {});
-  await chrome.storage.local.clear();
-  await vault.clear();
+  await forgetStudent();
   await chrome.action.setBadgeText({text: ''});
   await announce();
   return {success: true};
@@ -122,6 +132,7 @@ async function openPortal(source: Source, url: string, patterns: string[]) {
 }
 /** The student closed a tab that this extension was still reading. */
 chrome.tabs.onRemoved.addListener(tabId => void (async () => {
+  if ((await working()).typed?.tab === tabId) await chrome.storage.session.remove('typed');
   const source = await exclusive(async () => {
     const {opened = {}} = await working(), found = opened[tabId];
     if (found) { delete opened[tabId]; await chrome.storage.session.set({opened}); }
@@ -178,7 +189,8 @@ async function save(source: Source, host: string, upload: Extract<PortalMessage,
     if (code === 401 && (await saved()).token !== token) return;
     if (code === 401) {
       // The student removed this browser in CATlas, perhaps because it is lost. Its saved sign-ins go too.
-      await chrome.storage.local.remove(['token', 'workspace', 'accounts', 'timetable', 'vitolHost', 'calendarAt', 'rejected']);
+      await chrome.storage.local.remove(['token', 'workspace', 'accounts', 'timetable', 'vitolHost', 'calendarAt', 'rejected', 'autofillOff']);
+      await chrome.storage.session.clear();
       await vault.clear();
       await setPortal(source, {state: 'failed', message: 'This browser was unlinked. Link it again in CATlas.'});
     } else if (!data?.success) {
@@ -213,6 +225,17 @@ async function refresh() {
   }
   await readPortals(false);
 }
+/** Opens the page that VTOP itself shows after sign-in. It never signs in, so a session that VTOP has ended stays ended. */
+async function keepVtopAwake() {
+  const {vtopUsed, typed} = await working();
+  if (typed && Date.now() - typed.at > TYPED_MS) await chrome.storage.session.remove('typed');
+  if (!vtopUsed || !navigator.onLine || !(await saved()).token) return;
+  if (Date.now() - vtopUsed > AWAKE_MS) return chrome.storage.session.remove('vtopUsed');
+  const response = await fetch(portalUrls.vtop, {credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(20_000)}).catch(() => undefined);
+  // A busy or failing VTOP says nothing about the session. Try again next time.
+  if (!response?.ok) return;
+  if (!vtopAccount(await response.text())) await chrome.storage.session.remove('vtopUsed');
+}
 async function offscreen(request: Omit<OffscreenRequest, 'type'>): Promise<ReadResult> {
   if (!await chrome.offscreen.hasDocument()) {
     await chrome.offscreen.createDocument({url: 'offscreen.html', reasons: [chrome.offscreen.Reason.DOM_PARSER], justification: 'Read assignment and quiz pages without opening a tab.'});
@@ -231,7 +254,7 @@ async function readPortal(source: 'lms' | 'vitol', forced: boolean) {
   if (login) {
     if (login.host && sourceOf(login.host) === source) host = login.host;
     result = await offscreen({source, host, timetable, login: {username: login.username, password: login.password}});
-    if (result.state === 'signed_out' && result.login === 'rejected') await exclusive(async () => chrome.storage.local.set({rejected: [...new Set([...(await saved()).rejected ?? [], source])]}));
+    if (result.state === 'signed_out' && result.login === 'rejected') await setRejected(source, true);
   }
   if (result.state === 'read') { if (await sameStudent(source, host, result.account)) await save(source, host, result.upload, token); return; }
   // The student asked for this sync: show the portal's own page, which says what it needs.
@@ -240,12 +263,16 @@ async function readPortal(source: 'lms' | 'vitol', forced: boolean) {
   if (last?.syncedAt) await setPortal(source, {state: result.state === 'signed_out' ? 'signed_out' : 'failed', message: 'message' in result ? result.message : await signInHint(source)});
 }
 async function signInHint(source: Source) {
-  if ((await saved()).rejected?.includes(source)) return `${source.toUpperCase()} did not accept the saved password. Save the right one here, or sign in on its page.`;
+  if ((await saved()).rejected?.includes(source)) return `${source.toUpperCase()} did not accept the saved password. Sign in on its page with the right one, and CATlas will remember it.`;
   if ((await vault.status()).state === 'locked') return 'Enter your PIN here to fill in your sign-in.';
   return undefined;
 }
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'refresh') void refresh(); if (alarm.name === 'after-vtop') void afterVtop(); });
-const schedule = () => void chrome.alarms.get('refresh').then(alarm => { if (!alarm) void chrome.alarms.create('refresh', {delayInMinutes: 1, periodInMinutes: REFRESH_MINUTES}); });
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'refresh') void refresh(); if (alarm.name === 'after-vtop') void afterVtop(); if (alarm.name === 'awake') void keepVtopAwake().catch(() => {}); });
+const schedule = () => {
+  for (const [name, periodInMinutes] of [['refresh', REFRESH_MINUTES], ['awake', AWAKE_MINUTES]] as const) {
+    void chrome.alarms.get(name).then(alarm => { if (!alarm) void chrome.alarms.create(name, {delayInMinutes: 1, periodInMinutes}); });
+  }
+};
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
 
@@ -276,8 +303,31 @@ async function onPortal(message: PortalMessage, sender: chrome.runtime.MessageSe
       if (assist) await chrome.storage.session.remove('signInTab');
       return {assist} satisfies LoginReply;
     }
-    const login = token && isSignInPage(sender.url!) ? await vault.read(message.source).catch(() => undefined) : undefined;
+    if (!token || !isSignInPage(sender.url!)) return {} satisfies LoginReply;
+    // A request while the sign-in form is open could replace the CAPTCHA that the student is reading.
+    if (message.source === 'vtop') await chrome.storage.session.remove('vtopUsed');
+    const login = await vault.read(message.source).catch(() => undefined), typed = await takeTyped(message.source, sender.tab.id);
+    if (message.refused && typed && login && typed.username === login.username && typed.password === login.password) await setRejected(message.source, true);
+    if (message.source !== 'vtop' && login && (await saved()).rejected?.includes(message.source)) return {outdated: true} satisfies LoginReply;
     return {login: login && {username: login.username, password: login.password}} satisfies LoginReply;
+  }
+  if (message.type === 'typed') {
+    if (token && sender.tab.id !== undefined && isSignInPage(sender.url!) && message.username.length <= 80 && message.password.length <= 200) {
+      const typed = {source: message.source, tab: sender.tab.id, at: Date.now(), username: message.username.trim(), password: message.password};
+      await exclusive(() => chrome.storage.session.set({typed}));
+    }
+    return {};
+  }
+  if (message.type === 'signed_in') {
+    if (!token) return {};
+    if (message.source === 'vtop') {
+      // A tab that CATlas opened by itself is not a visit by the student.
+      if (!(await working()).opened?.[sender.tab.id!]) await chrome.storage.session.set({vtopUsed: Date.now()});
+      return {};
+    }
+    const typed = await takeTyped(message.source, sender.tab.id);
+    if (typed && await sameStudent(message.source, host, message.account)) await keepTyped(message.source, host, typed);
+    return {};
   }
   if (message.type === 'accounts') { if (token && host === 'vtopcc.vit.ac.in' && await sameStudent('vtop', host, message.account)) await keepAccounts(message.accounts); return {}; }
   if (!token) return {};
@@ -287,19 +337,46 @@ async function onPortal(message: PortalMessage, sender: chrome.runtime.MessageSe
   if (message.source === 'vtop') void afterVtop();
   return {};
 }
-/** Only for a student who already saves sign-ins here. */
+function setRejected(source: Source, refused: boolean) {
+  return exclusive(async () => {
+    const others = ((await saved()).rejected ?? []).filter(item => item !== source);
+    await chrome.storage.local.set({rejected: refused ? [...others, source] : others});
+  });
+}
+async function takeTyped(source: Source, tab?: number) {
+  return exclusive(async () => {
+    const {typed} = await working();
+    if (!typed || typed.source !== source || typed.tab !== tab) return undefined;
+    await chrome.storage.session.remove('typed');
+    return Date.now() - typed.at < TYPED_MS ? typed : undefined;
+  });
+}
+/** The portal accepted it, so it is the right one. It replaces the one from VTOP, which never comes back over it. */
+async function keepTyped(source: 'lms' | 'vitol', host: string, {username, password}: {username: string; password: string}) {
+  if ((await saved()).autofillOff) return;
+  try {
+    const known = await vault.read(source);
+    const same = known?.username === username && known.password === password;
+    // VITOL can move to another address with the same login, which is then still the one from VTOP.
+    if (!same || known.host !== host) await vault.save(source, {username, password, host, published: same && known.published});
+    await setRejected(source, false);
+  } catch { /* Locked by the PIN: nothing is saved, and the student is asked again next time. */ }
+}
+/** VTOP shows each student their own LMS and VITOL accounts. They are wanted until the student deletes the saved sign-ins. */
 async function accountsWanted() {
-  const {state, saved: logins} = await vault.status(), {rejected = []} = await saved();
-  return state === 'open' && !!logins.vtop && (['lms', 'vitol'] as const).some(source => !logins[source] || rejected.includes(source));
+  const {state, saved: logins} = await vault.status(), {rejected = [], autofillOff} = await saved();
+  return !autofillOff && state !== 'locked' && (['lms', 'vitol'] as const).some(source => !logins[source] || rejected.includes(source));
 }
 async function keepAccounts(accounts: Extract<PortalMessage, {type: 'accounts'}>['accounts']) {
+  // The student may have locked or deleted the saved sign-ins while VTOP was being read.
+  if ((await saved()).autofillOff || (await vault.status()).state === 'locked') return;
   for (const source of ['lms', 'vitol'] as const) {
     const account = accounts[source], known = await vault.read(source).catch(() => undefined);
     if (!account || sourceOf(account.host) !== source || (known && (!known.published || (known.username === account.username && known.password === account.password)))) continue;
+    await vault.save(source, {username: account.username, password: account.password, host: account.host, published: true});
+    await setRejected(source, false);
     // A portal that could not be opened a moment ago can be opened now.
     await chrome.storage.session.set({afterVtop: true});
-    await vault.save(source, {username: account.username, password: account.password, host: account.host, published: true}).catch(() => {});
-    await exclusive(async () => chrome.storage.local.set({rejected: ((await saved()).rejected ?? []).filter(item => item !== source)}));
   }
 }
 

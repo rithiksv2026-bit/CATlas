@@ -15,6 +15,14 @@ export type ReadResult =
   | {state: 'read'; /** Whose portal account this was. Compared on this device, never uploaded. */ account: string; upload: CompanionUpload; timetable?: VerifiedTimetable; accounts?: PortalAccounts};
 type Started = () => void | Promise<unknown>;
 
+/** The signed-in student's id on this page, or nothing when nobody is signed in. Needs no DOM, because the background worker has none. */
+export function vtopAccount(html: string) {
+  return extractCsrf(html) ? extractAuthorizedIDX(html) ?? undefined : undefined;
+}
+export function moodleAccount(host: string, html: string) {
+  try { return String(new MoodleClient(host).identity(html).userId); } catch { return undefined; }
+}
+
 export async function readVtop(html: string, calendarDue: boolean, started: Started, wantAccounts = false): Promise<ReadResult> {
   const authorizedId = extractAuthorizedIDX(html), csrfToken = extractCsrf(html);
   if (!authorizedId || !csrfToken || isVtopLoginMarkup(html)) return {state: 'signed_out'};

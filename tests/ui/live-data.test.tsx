@@ -1120,6 +1120,19 @@ describe('React authentication state',()=>{
     await waitFor(() => expect(state.mockApp.refreshData).toHaveBeenCalled());
   });
 
+  it('asks for the password when LMS refused the one from VTOP, and says when the new one is wrong too', async () => {
+    state.mockApp.sourceReports.lms = { source: 'lms', displayName: 'LMS', status: 'auth_required', isConfigured: false, itemsDetected: 0, lastErrorCode: 'AUTH_EXPIRED', lastErrorMessage: 'University rejected the account credentials published in VTOP: invalid login.' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: false, error: 'AUTH_EXPIRED', message: 'University rejected the account credentials published in VTOP: invalid login.' }, { status: 401 })));
+    render(<SourcesScreen onOpenVtop={vi.fn()} />);
+    const lms = screen.getByRole('region', { name: 'LMS source' });
+    expect(within(lms).getByText(/LMS did not accept the password, so it has probably changed\./)).toBeDefined();
+    fireEvent.click(within(lms).getByRole('button', { name: 'Enter password' }));
+    const dialog = screen.getByRole('dialog', { name: 'Connect LMS' });
+    fireEvent.change(within(dialog).getByLabelText('LMS password'), { target: { value: 'mistyped' } });
+    fireEvent.submit(dialog.querySelector('form')!);
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/LMS did not accept that password/);
+  });
+
   it('opens CAPTCHA modal automatically after sync expires and syncs all sources once verified', async () => {
     state.mockApp = null;
     window.history.replaceState(null, '', '/dashboard');

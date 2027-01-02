@@ -22,6 +22,9 @@ function state(report: SourceStatusReport | undefined, ready: boolean): [string,
   return report?.status === 'connected' || ready ? ['Ready to sync', 'info'] : ['Not connected', undefined];
 }
 
+/** The account that VTOP publishes was tried, and the portal said that its password is wrong. */
+const passwordRefused = (report?: SourceStatusReport) => !report?.isConfigured && /rejected the account credentials/.test(report?.lastErrorMessage ?? '');
+
 function CourseCheck({report}: {report?: SourceStatusReport}) {
   if (!report?.courseMapping?.length) return null;
   const labels = {matched: 'Matched by course and teacher', course_only: 'Course matches, teacher not confirmed', no_registration: 'Not on your timetable', instructor_missing: 'No teacher named', instructor_mismatch_or_ambiguous: 'A different teacher or section'};
@@ -47,7 +50,7 @@ function ConnectDialog({portal, onClose, onDone}: {portal: 'lms' | 'vitol'; onCl
     const login = {username: String(data.get('username') ?? ''), password: String(data.get('password') ?? ''), host: portal === 'vitol' ? `${data.get('site')}.vit.ac.in` : 'lms.vit.ac.in'};
     setBusy(true); setError('');
     const result = await connectPortal(portal, login, workspace);
-    if (!result.ok) { setBusy(false); setError(result.message || `${name} is unavailable. Try again.`); return; }
+    if (!result.ok) { setBusy(false); setError(result.refused ? `${name} did not accept that password. Check it, or reset it on ${name} and enter the new one.` : result.message || `${name} is unavailable. Try again.`); return; }
     if (data.get('remember')) await change(vault => vault.save(portal, {...login, owner: currentUser?.studentId})).catch(() => {});
     await refreshData();
     onDone(`${name} connected.${portal === 'vitol' ? ' Sync it to read your quizzes.' : ''}`);
@@ -115,7 +118,8 @@ export function SourcesScreen({onOpenVtop}: {onOpenVtop: (syncAll?: boolean) => 
     const Icon = PORTAL_ICON[portal];
     const running = syncJob && (syncJob.source === portal || syncJob.source === 'all');
     const wait = report?.retryAfterAt && report.retryAfterAt > Date.now() ? formatIstTime(new Date(report.retryAfterAt).toISOString()) : undefined;
-    const note = report?.status === 'auth_required' ? `${name} signed you out.`
+    const note = passwordRefused(report) ? `${name} did not accept the password, so it has probably changed. Enter the right one, or reset it on ${name}. CATlas will use the new one from now on.`
+      : report?.status === 'auth_required' ? `${name} signed you out.`
       : report?.lastErrorMessage && !INTERNAL_PORTAL_DIAGNOSTICS.test(report.lastErrorMessage) && report.status !== 'live_synced' ? report.lastErrorMessage : undefined;
     return <li key={portal}>
       <section aria-label={`${name} source`} className="u-source-row">
@@ -141,9 +145,10 @@ export function SourcesScreen({onOpenVtop}: {onOpenVtop: (syncAll?: boolean) => 
     const connected = !!sourceReports[portal]?.isConfigured, known = connected || sourceReports[portal]?.status === 'auth_required';
     const signIn = <Button size="sm" variant={known ? 'ghost' : 'outline'} disabled={blocked} onClick={() => { setMessage(''); setDialog(portal); }}>{connected ? 'Change sign-in' : `Connect ${portal.toUpperCase()}`}</Button>;
     const published = portal === 'vitol' && canSyncVtop && <Button size="sm" variant="ghost" disabled={blocked} onClick={() => { setMessage(''); setDialog('published'); }}>Use VTOP's account</Button>;
-    const primary = known ? <Button size="sm" variant="outline" disabled={blocked} onClick={() => void syncSource(portal)}>Sync {portal.toUpperCase()}</Button> : signIn;
+    const refused = passwordRefused(sourceReports[portal]);
+    const primary = refused ? <Button size="sm" variant="outline" disabled={blocked} onClick={() => { setMessage(''); setDialog(portal); }}>Enter password</Button> : known ? <Button size="sm" variant="outline" disabled={blocked} onClick={() => void syncSource(portal)}>Sync {portal.toUpperCase()}</Button> : signIn;
     const opts = (known || published) ? <>
-      {known && signIn}
+      {known && !refused && signIn}
       {published}
       {disconnectButton(portal)}
       {(!!sourceReports[portal]?.calendarVerifiedAt || !!sourceReports[portal]?.courseMapping?.length) && (

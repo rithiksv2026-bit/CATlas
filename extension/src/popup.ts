@@ -82,7 +82,7 @@ get('vault-form').addEventListener('submit', async event => {
   const saved = await change(event, async () => {
     await vault.save(source, login);
     const {rejected = []} = await chrome.storage.local.get('rejected') as {rejected?: Source[]};
-    await chrome.storage.local.set({rejected: rejected.filter(item => item !== source)});
+    await chrome.storage.local.set({rejected: rejected.filter(item => item !== source), autofillOff: false});
   }, 'Saved and encrypted on this computer.');
   if (saved) { await send({type: 'sync'}); await render(); }
 });
@@ -98,7 +98,7 @@ get('pin-toggle').addEventListener('click', event => {
   only('pin-form'); field('new-pin').focus();
 });
 get('pin-form').addEventListener('submit', event => { const pin = field('new-pin').value; void change(event, () => vault.setPin(pin), 'PIN set. It is asked for once after each browser start.'); });
-for (const id of ['vault-forget', 'vault-forgot']) get(id).addEventListener('click', event => void change(event, () => vault.clear(), 'Saved sign-ins deleted from this computer.'));
+for (const id of ['vault-forget', 'vault-forgot']) get(id).addEventListener('click', event => void change(event, async () => { await chrome.storage.local.set({autofillOff: true}); await chrome.storage.session.remove('typed'); await vault.clear(); }, 'Saved sign-ins deleted from this computer. CATlas will not save any until you add one.'));
 
 const openCatlas = (path: string) => void chrome.tabs.create({url: __CATLAS_API__ + path}).then(() => window.close());
 
