@@ -5,9 +5,9 @@ export interface SeatingCardProps {
   venue: string;
   row: string;
   seatNo: string;
+  /** Only added to the copied text. The page shows it with the date and time. */
   reportingTime?: string;
   examSlot?: string;
-  session?: string;
   maskByDefault?: boolean;
   className?: string;
 }
@@ -16,7 +16,7 @@ const MASK_LONG = '••••••••';
 const MASK_SHORT = '••';
 
 export function SeatingCard({
-  venue, row, seatNo, reportingTime, examSlot, session, maskByDefault = false, className,
+  venue, row, seatNo, reportingTime, examSlot, maskByDefault = false, className,
 }: SeatingCardProps) {
   const [masked, setMasked] = useState(maskByDefault);
   const [copied, setCopied] = useState(false);
@@ -53,8 +53,6 @@ export function SeatingCard({
       <dl className="facts">
         <div><dt>Row</dt><dd>{masked ? MASK_SHORT : row}</dd></div>
         {examSlot && <div><dt>Slot</dt><dd>{examSlot}</dd></div>}
-        {session && <div><dt>Session</dt><dd>{session}</dd></div>}
-        {reportingTime && <div><dt>Report by</dt><dd><time>{reportingTime}</time></dd></div>}
       </dl>
 
       <div className="actions">

@@ -1,40 +1,25 @@
 import React, {useState} from 'react';
-import {getExamTiming, isRecentPastExam, isVisibleOfficialExam} from '../../domain/examVisibility.js';
+import {isRecentPastExam, isVisibleOfficialExam} from '../../domain/examVisibility.js';
 import {Button} from '../components/Button.js';
 import {StatusBadge} from '../components/Badge.js';
 import {Go} from '../components/Go.js';
-import {daysAway} from '../components/StopList.js';
-import {StudyProgress} from '../components/StudyList.js';
-import {PhoneTickets, usePhone} from '../components/Phone.js';
+import {PhoneTickets} from '../components/Phone.js';
 import {useApp} from '../context/AppContext.js';
-import {clock, examName, isPastExam} from '../courses.js';
+import {examName, isPastExam} from '../courses.js';
 import type {CanonicalEvent} from '../types.js';
 
 const ORDER = ['CAT 1', 'CAT 2', 'CAT', 'Lab FAT', 'FAT'];
 export const examGroup = (event: CanonicalEvent) => ORDER.includes(examName(event)) ? examName(event) : /\blab\b/i.test(event.title) ? 'Lab' : 'Other';
-const dateText = (day?: string, options: Intl.DateTimeFormatOptions = {weekday: 'short', day: 'numeric', month: 'short'}) =>
-  day ? new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {...options, timeZone: 'Asia/Kolkata'}) : 'Date not published';
+const dateText = (day: string, options: Intl.DateTimeFormatOptions) => new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {...options, timeZone: 'Asia/Kolkata'});
 const bySchedule = (a: CanonicalEvent, b: CanonicalEvent) => `${a.startsOn} ${a.startsAt || ''}`.localeCompare(`${b.startsOn} ${b.startsAt || ''}`);
 
-export function ExamTable({exams, past = false, oneCourse = false}: {exams: CanonicalEvent[]; past?: boolean; /** On a course page every row has the same course, so each row names its exam. */ oneCourse?: boolean}) {
-  if (usePhone()) return <PhoneTickets exams={exams} oneCourse={oneCourse}/>;
-  return <table className="table exams">
-    <thead><tr><th scope="col">Date</th><th scope="col">{oneCourse ? 'Exam' : 'Course'}</th><th scope="col">Room and seat</th><th scope="col">{past ? 'Status' : 'Revision'}</th></tr></thead>
-    <tbody>{exams.map(exam => {
-      const timing = getExamTiming(exam);
-      return <tr key={exam.id} data-event-id={exam.id}>
-        <td className="num"><strong className="font-semibold">{dateText(exam.startsOn)}</strong>
-          <p className="small muted">{exam.startsAt ? `${clock(exam.startsAt)}${exam.endsAt ? ` to ${clock(exam.endsAt)}` : ''}` : 'Time not published'}</p></td>
-        <td><Go className="row-title" to="exam-detail" params={{eventId: exam.id}}>{oneCourse ? examName(exam) : exam.courseTitle || exam.title}</Go>
-          <p className="small muted">{past || !exam.startsOn ? exam.courseCode : daysAway(exam.startsOn)}</p></td>
-        <td>{exam.venue ? <>{exam.venue}<p className="small muted">{exam.seatNo ? `Seat ${exam.seatNo}` : 'Seat not published'}</p></> : <span className="muted">Room not published</span>}</td>
-        <td>{exam.status === 'cancelled' ? <StatusBadge status="cancelled"/> : past ? <StatusBadge status="completed"/> : <div className="grid gap-1.5" style={{minWidth: 110}}>
-          {timing === 'active' ? <span className="tag" data-tone="info">Under way</span> : exam.status === 'moved' ? <StatusBadge status="rescheduled"/> : exam.status === 'unconfirmed_missing' ? <span className="tag" data-tone="warn">Missing from VTOP</span> : null}
-          <StudyProgress exam={exam} bar/>
-        </div>}</td>
-      </tr>;
-    })}</tbody>
-  </table>;
+/** Exams that are over need no room or seat, so each is one quiet row. */
+function PastExams({exams}: {exams: CanonicalEvent[]}) {
+  return <ul className="p-list">{exams.map(exam => <li key={exam.id} data-event-id={exam.id}><Go className="p-item" to="exam-detail" params={{eventId: exam.id}}>
+    <span className="p-date" data-past>{exam.startsOn ? <><b>{dateText(exam.startsOn, {day: 'numeric'})}</b>{dateText(exam.startsOn, {month: 'short'})}</> : <b>?</b>}</span>
+    <span className="p-main"><strong>{exam.courseTitle || exam.title}</strong><span>{examName(exam)}, {exam.courseCode}</span></span>
+    <span className="p-end"><StatusBadge status={exam.status === 'cancelled' ? 'cancelled' : 'completed'}/></span>
+  </Go></li>)}</ul>;
 }
 
 export function ExamsScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
@@ -51,7 +36,7 @@ export function ExamsScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
   return <div className="page">
     <header className="page-head"><div><h1>Exams</h1></div></header>
     <section aria-label="Upcoming exams" className="stack">
-      {names.map(name => <div key={name} className="section"><h2>{name}</h2><ExamTable exams={upcoming.filter(exam => examGroup(exam) === name)}/></div>)}
+      {names.map(name => <div key={name} className="section"><h2>{name}</h2><PhoneTickets exams={upcoming.filter(exam => examGroup(exam) === name)}/></div>)}
       {!upcoming.length && <div className="empty">
         <p>{signedOut
           ? isOffline ? 'Go online to check for new exams.' : vtop?.lastSuccessfulSyncAt ? 'No upcoming exams saved.' : 'Sign in to VTOP to see your exams.'
@@ -64,7 +49,7 @@ export function ExamsScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
         <button type="button" className="link small" onClick={() => { setAllPast(!allPast); setGroup('All'); }}>{allPast ? 'Show the past month' : `Show all ${past.length}`}</button></div>
       {allPast && groups.length > 1 && <div className="filters" role="group" aria-label="Filter past exams">{['All', ...groups].map(name =>
         <button key={name} type="button" aria-pressed={group === name} onClick={() => setGroup(name)}>{name}</button>)}</div>}
-      {shownPast.length ? <ExamTable exams={shownPast} past/> : <p className="muted">No exams in the past month.</p>}
+      {shownPast.length ? <PastExams exams={shownPast}/> : <p className="muted">No exams in the past month.</p>}
     </section>}
   </div>;
 }
