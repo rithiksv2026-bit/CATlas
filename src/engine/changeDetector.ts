@@ -341,12 +341,14 @@ export class ChangeDetector {
     const known = new Set(saved.map(event => event.sourceEventId));
     const materials = saved.filter(event => event.kind === 'material');
     const courses = new Set(materials.map(event => event.portalCourse?.key));
+    // CATlas did not read these kinds at first, so older ones on a known course are not news.
+    const laterKind = (event: CanonicalEvent) => !/\/mod\/(?:resource|folder|url|page|book)\//.test(event.submissionUrl ?? '');
     const number = (event: CanonicalEvent) => Number(event.sourceEventId.split(':').at(-1));
     const latest = Math.max(0, ...materials.map(number));
     return event => {
       if (known.has(event.sourceEventId)) return false;
-      if (event.kind !== 'material') return saved.some(item => item.origin === event.origin && item.kind !== 'material');
-      return materials.length > 0 && (courses.has(event.portalCourse?.key) || number(event) > latest);
+      if (event.kind !== 'material') return saved.some(item => item.origin === event.origin);
+      return materials.length > 0 && ((courses.has(event.portalCourse?.key) && !laterKind(event)) || number(event) > latest);
     };
   }
 

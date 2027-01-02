@@ -1,5 +1,5 @@
 import type {TimetableRegistration, VerifiedTimetable} from '../connectors/types.js';
-import {combineClasses, courseCandidates, matchCourses, normalizeFaculty} from '../connectors/moodle/matchCourses.js';
+import {combineClasses, courseCandidates, matchTeacherPages, normalizeFaculty} from '../connectors/moodle/matchCourses.js';
 import type {CanonicalEvent, PortalCourse, ReviewReason} from './types.js';
 
 /** What the student taught CATlas about one portal course and its teacher. */
@@ -64,15 +64,19 @@ export function settlePortalWork(events: CanonicalEvent[], rules: CourseRule[], 
   // Items read before the first VTOP sync. A course shared by several teachers needs evidence for the item itself.
   const courses = [...new Map(events.filter(event => event.semesterVerification !== 'verified' && event.portalCourse?.teachers.length === 1)
     .map(event => [courseId(event.portalCourse!), event.portalCourse!])).values()];
-  const matches = matchCourses(courses.map((course, id) => ({id, fullname: course.title, shortname: '', teachers: course.teachers[0]})), registrations, true);
+  const matches = matchTeacherPages(courses.map((course, id) => ({id, fullname: course.title, shortname: '', teachers: course.teachers[0]})), registrations, timetable?.semesterLabel);
   const matched = new Map(courses.map((course, id) => [courseId(course), matches.get(id)]));
+
+  const teachersOf = new Map<string, Set<string>>();
+  for (const {portalCourse: course} of events) if (course) teachersOf.set(course.key, (teachersOf.get(course.key) ?? new Set()).add(teacherPrint(course.teachers)));
 
   for (const event of events) {
     if (event.origin !== 'lms' && event.origin !== 'vitol') { shown.push(event); continue; }
     const course = portalCourseOf(event);
     const hold = (reason: ReviewReason) => {
       // Another teacher's files on a shared course are normal. Only an assignment is worth a question then.
-      if (isOver(event, now) || (event.kind === 'material' && reason === 'teacher_differs')) return;
+      const shared = !!course && (course.teachers.length > 1 || (teachersOf.get(course.key)?.size ?? 0) > 1);
+      if (isOver(event, now) || (event.kind === 'material' && reason === 'teacher_differs' && shared)) return;
       waiting.push({event, course, reason});
     };
     const place = (row: Partial<TimetableRegistration>, matchedBy: CanonicalEvent['matchedBy']) => shown.push({...event, ...row,

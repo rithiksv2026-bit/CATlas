@@ -143,22 +143,31 @@ export function moduleSectionTeacher(html: string, moduleId: string) {
 }
 
 
-export interface CourseMaterial {moduleId: string; type: typeof MATERIAL_TYPES[number]; title: string; sectionTeacher?: string}
+export interface CourseMaterial {moduleId: string; type: typeof MATERIAL_TYPES[number] | 'assign'; title: string; sectionTeacher?: string}
 
-/** What teachers put on a course page for reading: files, folders, links, pages and books. */
-export function courseMaterials(html: string, host: string): CourseMaterial[] {
+/** Everything teachers put on a course page: assignments, files, folders, links, pages and posts that carry a link. */
+export function courseItems(html: string, host: string): CourseMaterial[] {
   const {window, doc} = documentOf(html);
   try {
     if (doc.querySelector('input[name="password"]')) throw new MoodleError('AUTH_EXPIRED', 'University session expired.');
     const found = new Map<string, CourseMaterial>();
-    for (const anchor of doc.querySelectorAll('li[id^="module-"] a[href*="/mod/"]')) {
-      const item = anchor.closest('li[id^="module-"]')!;
+    for (const item of doc.querySelectorAll('li[id^="module-"]')) {
       const moduleId = item.id.slice('module-'.length);
-      let url: URL;
-      try { url = new URL(anchor.getAttribute('href') || '', `https://${host}`); } catch { continue; }
-      const type = MATERIAL_TYPES.find(name => url.pathname === `/mod/${name}/view.php`);
-      if (!type || url.origin !== `https://${host}` || url.searchParams.get('id') !== moduleId || !/^[1-9]\d{0,11}$/.test(moduleId) || found.has(moduleId)) continue;
-      const label = (anchor.querySelector('.instancename') ?? anchor).cloneNode(true) as typeof anchor;
+      if (!/^[1-9]\d{0,11}$/.test(moduleId) || found.has(moduleId)) continue;
+      const links = [...item.querySelectorAll('a[href]')].flatMap(anchor => {
+        try { return [{anchor, url: new URL(anchor.getAttribute('href') || '', `https://${host}`)}]; } catch { return []; }
+      });
+      let type: CourseMaterial['type'] | undefined, name: typeof item | undefined;
+      for (const {anchor, url} of links) {
+        type = ([...MATERIAL_TYPES, 'assign'] as const).find(module => url.pathname === `/mod/${module}/view.php`);
+        if (type && url.origin === `https://${host}` && url.searchParams.get('id') === moduleId) { name = anchor.querySelector('.instancename') ?? anchor; break; }
+        type = undefined;
+      }
+      // A folder shown open and a text block with a file have no link of their own.
+      if (!type && item.classList.contains('modtype_folder')) { type = 'folder'; name = item.querySelector('.instancename, .fp-filename') ?? undefined; }
+      if (!type && item.classList.contains('modtype_label')) { type = 'label'; name = links.find(({anchor, url}) => /^https?:$/.test(url.protocol) && anchor.textContent.trim())?.anchor; }
+      if (!type || !name) continue;
+      const label = name.cloneNode(true) as typeof item;
       // Moodle adds the type again for screen readers.
       for (const hidden of label.querySelectorAll('.accesshide, .sr-only, .visually-hidden')) hidden.remove();
       const title = label.textContent.replace(/\s+/g, ' ').trim().slice(0, 300);
@@ -167,6 +176,29 @@ export function courseMaterials(html: string, host: string): CourseMaterial[] {
       found.set(moduleId, {moduleId, type, title, sectionTeacher: section ? /^Dr\.?\s+([\p{L}. ]+)/iu.exec(section)?.[1]?.trim() || section : undefined});
     }
     return [...found.values()];
+  } finally { void window.happyDOM.close(); }
+}
+
+/** The same without assignments, which are records of their own. */
+export const courseMaterials = (html: string, host: string) => courseItems(html, host).filter(item => item.type !== 'assign');
+
+/** Courses can show one section on each page. Returns the addresses of sections whose contents are not on this page. */
+export function unopenedSections(html: string, host: string, courseId: number): string[] {
+  const {window, doc} = documentOf(html);
+  try {
+    const pages = new Set<string>();
+    for (const section of doc.querySelectorAll('li[id^="section-"]')) {
+      if (section.querySelector('li[id^="module-"]')) continue;
+      for (const anchor of section.querySelectorAll('a[href]')) {
+        let url: URL;
+        try { url = new URL(anchor.getAttribute('href') || '', `https://${host}`); } catch { continue; }
+        if (url.origin !== `https://${host}`) continue;
+        const id = url.searchParams.get('id') ?? '', number = url.searchParams.get('section') ?? '';
+        if (url.pathname === '/course/view.php' && id === String(courseId) && /^[1-9]\d{0,2}$/.test(number)) { pages.add(`/course/view.php?id=${courseId}&section=${number}`); break; }
+        if (url.pathname === '/course/section.php' && /^[1-9]\d{0,11}$/.test(id)) { pages.add(`/course/section.php?id=${id}`); break; }
+      }
+    }
+    return [...pages].slice(0, 16);
   } finally { void window.happyDOM.close(); }
 }
 

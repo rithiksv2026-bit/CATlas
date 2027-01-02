@@ -11,7 +11,7 @@ export function recentArrivals(items: CanonicalEvent[], now = Date.now()) {
 export function arrivalType(item: CanonicalEvent) {
   if (item.kind !== 'material') return item.origin === 'vitol' ? 'Quiz' : 'Assignment';
   const type = /\/mod\/(\w+)\//.exec(item.submissionUrl ?? '')?.[1];
-  return ({folder: 'Folder', url: 'Link', page: 'Page', book: 'Book'} as Record<string, string>)[type ?? ''] ?? 'File';
+  return ({folder: 'Folder', url: 'Link', page: 'Page', book: 'Book', label: 'Post', quiz: 'Quiz', lesson: 'Lesson', h5pactivity: 'Activity', hvp: 'Activity', workshop: 'Activity', scorm: 'Activity', lti: 'Activity'} as Record<string, string>)[type ?? ''] ?? 'File';
 }
 
 export function readSeen(): Set<string> {

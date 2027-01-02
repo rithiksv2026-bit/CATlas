@@ -3,7 +3,7 @@ import {EventNormalizer,RawAssignmentItem,RawQuizItem} from '../../adapters/norm
 import type {ISourceConnector,SourceAuthSession,SourceStatusReport,SyncOptions,SourceConnectorResult,ConnectorErrorCode,MatchedPortalCourse} from '../types.js';
 import {MOODLE_HOSTS,MoodleClient,MoodleError,MoodleSession,CalendarCoverage} from './moodleClient.js';
 import type {PortalAccount} from '../vtop/vtopPortalCredentials.js';
-import {courseCandidates,matchCourses,sameFacultyLabel,matchCourseSubjects,publishedTeachers,stripStaffIdentifier,combineClasses} from './matchCourses.js';
+import {courseCandidates,matchCourses,matchTeacherPages,sameFacultyLabel,matchCourseSubjects,publishedTeachers,stripStaffIdentifier,combineClasses} from './matchCourses.js';
 import {officialActivityUrl,type CourseMaterial} from './assessmentHtml.js';
 import {eachLimit,lookahead} from '../concurrency.js';
 
@@ -63,7 +63,7 @@ function activityLink(raw: unknown, host: string, activity: 'assign' | 'quiz'): 
   }
 }
 
-const MATERIAL_COURSES=14, MATERIAL_LIMIT=250;
+const MATERIAL_COURSES=14, MATERIAL_LIMIT=250, PAGE_ASSIGNMENTS=40;
 const moduleNumber=(event:CanonicalEvent)=>Number(event.sourceEventId.split(':').at(-1));
 
 /** Shared Moodle protocol, isolated instance and cookie jar for each app user and source. */
@@ -245,7 +245,7 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
         }
         if (this.session !== session) throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
       });
-      const matched=matchCourses(relevant,registrations,true);
+      const matched=this.id==='lms'?matchTeacherPages(relevant,registrations,timetable?.semesterLabel):matchCourses(relevant,registrations,true);
       const subjectMatches=matchCourseSubjects(enrolled??[],registrations,timetable?.semesterLabel,this.id==='vitol');
       if(enrolled) this.courseMapping=enrolled.slice(0,50).map(course=>{
         const candidates=courseCandidates(course,registrations);
@@ -404,7 +404,43 @@ export class MoodleConnector implements ISourceConnector<RawAssignmentItem & Raw
           }
         });
         if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
-        const materials=relevant.flatMap(course=>(found.get(course.id)??[]).flatMap((material):CanonicalEvent[]=>{
+        if(client.sectionsIncomplete)markPartial('some course pages could not be read');
+        // The calendar lists only dated work. What a teacher posts without a date, or hides from it, is on the course page alone.
+        const listed=new Set(normalizedEvents.map(event=>event.sourceEventId));
+        const unlisted=relevant.flatMap(course=>{
+          const shared=sharedCourses.has(course.id), own=publishedTeachers(course.teachers);
+          return (found.get(course.id)??[]).flatMap(item=>{
+            const sourceEventId=`lms:${this.host}:activity:assign:${item.moduleId}`;
+            if(item.type!=='assign' || listed.has(sourceEventId) || this.blockedAssignmentIds.has(sourceEventId))return [];
+            const named=shared && item.sectionTeacher ? own.find(name=>sameFacultyLabel(name,item.sectionTeacher!)) : undefined;
+            const registration=shared ? named ? matchCourses([{...course,teachers:named}],registrations,true).get(course.id) : undefined : matched.get(course.id);
+            // A section that carries another teacher's name is not the student's. Anything unclear is asked about.
+            return named && !registration ? [] : [{item,course,sourceEventId,registration,teachers:named?[named]:own}];
+          });
+        }).sort((a,b)=>Number(b.item.moduleId)-Number(a.item.moduleId)).slice(0,PAGE_ASSIGNMENTS);
+        await eachLimit(unlisted,PORTAL_CONCURRENCY,async ({item,course,sourceEventId,registration,teachers})=>{
+          if(stopped)return;
+          if(Date.now()>=budget){markPartial('the sync time limit was reached');return;}
+          const submissionUrl=`https://${this.host}/mod/assign/view.php?id=${item.moduleId}`;
+          try{
+            const details=await client.activity(session,submissionUrl,'assign',timeout());
+            // Work that is over or handed in long ago is not news.
+            if(details.courseId!==course.id || (details.deadline ? Date.parse(details.deadline)<Date.now() : details.isCompleted))return;
+            const courseCode=registration?.courseCode ?? course.fullname.match(/[A-Z]{2,6}\d{3,4}[A-Z]?/i)?.[0]?.toUpperCase() ?? 'UNKNOWN';
+            const raw={source:'lms' as const,sourceEventId,courseCode,courseName:course.fullname,classId:`COURSE-${course.id}`,submissionUrl,isCompleted:details.isCompleted,assignmentName:details.title,deadline:details.deadline} as RawAssignmentItem & RawQuizItem;
+            items.push(raw);
+            const event={...EventNormalizer.normalizeAssignment(raw,options.studentId,fetchedAt),personalCalendarVerified:!!registration,portalCourse:{key:`${this.host}/${course.id}`,title:course.fullname.slice(0,300),teachers}};
+            normalizedEvents.push(registration ? {...event,...registration,semesterId:timetable?.semesterId,semesterVerification:'verified',matchedBy:'teacher'}
+              : {...event,semesterVerification:'unverified',reviewReason:teachersUnread.has(course.id)?'unchecked':!teachers.length||sharedCourses.has(course.id)?'teacher_missing':'teacher_differs'});
+          }catch(error){
+            if(error instanceof MoodleError && error.code==='ACCESS_DENIED')return;
+            if(error instanceof MoodleError && ['AUTH_EXPIRED','RATE_LIMITED'].includes(error.code))stopped=true;
+            if(error instanceof MoodleError && error.code==='RATE_LIMITED')this.retryAfterAt=error.retryAfterAt;
+            markPartial('some assessment details could not be read');
+          }
+        });
+        if(this.session!==session)throw new MoodleError('AUTH_EXPIRED','Source was disconnected during synchronization.');
+        const materials=relevant.flatMap(course=>(found.get(course.id)??[]).filter(material=>material.type!=='assign').flatMap((material):CanonicalEvent[]=>{
           const teachers=publishedTeachers(course.teachers);
           const named=material.sectionTeacher && teachers.find(name=>sameFacultyLabel(name,material.sectionTeacher!));
           // On a shared page only a section that carries a teacher's name says whose material it is.
