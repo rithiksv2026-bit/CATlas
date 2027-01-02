@@ -124,43 +124,49 @@ export function ExamPushSettings() {
     finally { setBusy(false); }
   };
 
-  return <section className="section" aria-labelledby="exam-push-heading">
-    <h2 id="exam-push-heading">Academic notifications</h2>
-    <p className="muted small prose">Reminders for exams, deadlines and new uploads, even when CATlas is closed.</p>
-    {supported ? <div className="actions">
-      {enabled ? <>
-        {!academic && <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Enable all academic notifications</Button>}
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void update('test')}>Send test notification</Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void update('disable')}>Turn off on this device</Button>
-      </> : <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Enable academic notifications</Button>}
-    </div> : <p className="muted small prose">On iPhone, add CATlas to your Home Screen and open it from there first.</p>}
-    {enabled && academic && <fieldset disabled={busy} className="grid gap-3 pt-2 border-0 p-0 m-0">
-      <legend className="font-semibold mb-1">Notification preferences</legend>
-      {([['exams', 'Exam alerts'], ['assignments', 'LMS assignments'], ['quizzes', 'VITOL quizzes'], ['changes', 'Schedule and deadline changes'], ['reconnect', 'Reconnection alerts']] as const).map(([itemKey, label]) => (
-        <label key={itemKey} className="flex items-center gap-3">
-          <input type="checkbox" className="tick" checked={preferences[itemKey]} onChange={event => setPreferences(prev => ({...prev, [itemKey]: event.target.checked}))}/>
-          <span>{label}</span>
-        </label>
-      ))}
-      <label className="flex items-center gap-3">
-        <input type="checkbox" className="tick" checked={preferences.quietEnabled} onChange={event => setPreferences(prev => ({...prev, quietEnabled: event.target.checked}))}/>
-        <span>Quiet hours for new and changed work</span>
-      </label>
-      {preferences.quietEnabled && <div className="actions">
-        {(['quietStart', 'quietEnd'] as const).map(itemKey => (
-          <label key={itemKey} className="flex items-center gap-2 small">
-            <span>{itemKey === 'quietStart' ? 'From' : 'Until'}</span>
-            <select className="input" style={{width: 'auto'}} value={preferences[itemKey]} onChange={event => setPreferences(prev => ({...prev, [itemKey]: Number(event.target.value)}))}>
-              {Array.from({length: 24}, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}:00</option>)}
-            </select>
+  return <section className="band" aria-labelledby="exam-push-heading">
+    <div className="band-head">
+      <h2 id="exam-push-heading">Academic notifications</h2>
+      <p>Reminders for exams, deadlines and new uploads, even when CATlas is closed.</p>
+    </div>
+    <div className="band-body">
+      <div className="card u-card-stack">
+        {supported ? <div className="actions">
+          {enabled ? <>
+            {!academic && <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Enable all academic notifications</Button>}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void update('test')}>Send test notification</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void update('disable')}>Turn off on this device</Button>
+          </> : <Button size="sm" disabled={busy || loading || !key} onClick={() => void enable()}>Enable academic notifications</Button>}
+        </div> : <p className="u-status prose">On iPhone, add CATlas to your Home Screen and open it from there first.</p>}
+        {enabled && academic && <fieldset disabled={busy} className="grid gap-3 u-divider border-0 p-0 m-0">
+          <legend className="font-semibold mb-1">Notification preferences</legend>
+          {([['exams', 'Exam alerts'], ['assignments', 'LMS assignments'], ['quizzes', 'VITOL quizzes'], ['changes', 'Schedule and deadline changes'], ['reconnect', 'Reconnection alerts']] as const).map(([itemKey, label]) => (
+            <label key={itemKey} className="flex items-center gap-3">
+              <input type="checkbox" className="tick" checked={preferences[itemKey]} onChange={event => setPreferences(prev => ({...prev, [itemKey]: event.target.checked}))}/>
+              <span>{label}</span>
+            </label>
+          ))}
+          <label className="flex items-center gap-3">
+            <input type="checkbox" className="tick" checked={preferences.quietEnabled} onChange={event => setPreferences(prev => ({...prev, quietEnabled: event.target.checked}))}/>
+            <span>Quiet hours for new and changed work</span>
           </label>
-        ))}
-      </div>}
-      <p className="faint prose">Urgent reminders still arrive during quiet hours.</p>
-      <div className="actions">
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void savePreferences()}>Save preferences</Button>
+          {preferences.quietEnabled && <div className="actions">
+            {(['quietStart', 'quietEnd'] as const).map(itemKey => (
+              <label key={itemKey} className="flex items-center gap-2 small">
+                <span>{itemKey === 'quietStart' ? 'From' : 'Until'}</span>
+                <select className="input" style={{width: 'auto'}} value={preferences[itemKey]} onChange={event => setPreferences(prev => ({...prev, [itemKey]: Number(event.target.value)}))}>
+                  {Array.from({length: 24}, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}:00</option>)}
+                </select>
+              </label>
+            ))}
+          </div>}
+          <p className="u-status prose">Urgent reminders still arrive during quiet hours.</p>
+          <div className="actions">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void savePreferences()}>Save preferences</Button>
+          </div>
+        </fieldset>}
+        {message && <p role="status" className="u-status">{message}</p>}
       </div>
-    </fieldset>}
-    {message && <p role="status" className="small muted">{message}</p>}
+    </div>
   </section>;
 }

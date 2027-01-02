@@ -20,14 +20,14 @@ export function NewDeadlineScreen() {
     </div>
   </div>;
   const close = () => navigateTo('room-detail', {roomId: room.id});
-  return <div className="page" style={{maxWidth: 640, marginInline: 0}}>
+  return <div className="page">
     <Go className="link justify-self-start" to="room-detail" params={{roomId: room.id}}>
       <ArrowLeft size={16} aria-hidden="true"/>{room.name}
     </Go>
     <header className="page-head">
       <h1>{room.userRole === 'member' ? 'Suggest a class reminder' : 'Add a class reminder'}</h1>
     </header>
-    <section className="panel">
+    <section className="card">
       <PlannerEventForm key={room.id} date={istDate.format(new Date())} roomId={room.id} onSaved={close}/>
     </section>
   </div>;
