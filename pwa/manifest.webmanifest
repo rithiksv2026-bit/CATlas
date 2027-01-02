@@ -9,18 +9,10 @@
   "theme_color": "#000000",
   "background_color": "#000000",
   "icons": [
-    {
-      "src": "/icons/catlas-atlas-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/icons/catlas-atlas-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    {"src": "/icons/catlas-eye-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/catlas-eye-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/catlas-eye-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+    {"src": "/icons/catlas-eye-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ],
   "lang": "en",
   "display_override": [

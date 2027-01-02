@@ -10,7 +10,7 @@ self.addEventListener('push', event => {
   try { message = event.data?.json(); } catch { return; }
   if (typeof message?.title !== 'string' || typeof message.body !== 'string') return;
   event.waitUntil(self.registration.showNotification(message.title,{
-    body:message.body, tag:message.tag, icon:'/icons/catlas-atlas-192.png',
+    body:message.body, tag:message.tag, icon:'/icons/catlas-eye-192.png', badge:'/icons/catlas-eye-badge.png',
     data:{url:safePushDestination(message.url)},
   }));
 });

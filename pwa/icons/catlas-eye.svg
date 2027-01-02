@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CATlas">
+  <defs><radialGradient id="i" cx="256" cy="283" r="196" gradientUnits="userSpaceOnUse"><stop offset=".1" stop-color="#a6fbe9"/><stop offset=".55" stop-color="#3fd3bc"/><stop offset="1" stop-color="#0f8f83"/></radialGradient></defs>
+  <rect width="512" height="512" rx="112" fill="#000"/>
+  <g transform="translate(256 256) scale(1.33) translate(-256 -255.5)">
+    <path d="M112 262V134C112 106 130 98 150 113L209 157Q256 144 303 157L362 113C382 98 400 106 400 134V262A144 144 0 0 1 112 262Z" fill="url(#i)"/>
+    <path d="M256 188C300 237 300 329 256 378C212 329 212 237 256 188Z" fill="#000"/>
+  </g>
+</svg>

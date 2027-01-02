@@ -1,3 +1,5 @@
+<img src="pwa/icons/catlas-eye-192.png" width="72" height="72" alt="CATlas logo">
+
 # CATlas
 
 Exam, assignment and quiz tracker for VIT Chennai. A React PWA, an Express/Vercel API and a small browser extension, **CATlas Connect**.
