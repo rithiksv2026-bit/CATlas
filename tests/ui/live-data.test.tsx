@@ -342,7 +342,7 @@ describe('Live-data UI regressions (fictional academic records only)',()=>{
   it('keeps calendar exam rows actionable without tickets and moves by a week',()=>{
     render(<CalendarScreen onReconnectVtop={vi.fn()}/>);
     fireEvent.click(screen.getByRole('button',{name:'Next month'}));
-    fireEvent.click(screen.getByRole('button',{name:'Inspect 2026-12-12, 1 event'}));
+    fireEvent.click(screen.getByRole('button',{name:'Inspect 2026-12-12, 1 event, Exam day'}));
     const row = document.querySelector('[data-event-id="dated"]');
     expect(row?.tagName).toBe('LI');
     expect(row?.hasAttribute('data-density')).toBe(false);
@@ -575,9 +575,13 @@ describe('React authentication state',()=>{
       render(<AppProvider><App/></AppProvider>);
       const desktop = [await screen.findByRole('navigation',{name:'Main navigation'}),screen.getByRole('navigation',{name:'Workspace'})].map(nav=>within(nav));
       const mobile = within(screen.getByRole('navigation',{name:'Mobile navigation'}));
-      const destinations = ['/dashboard','/courses','/exams','/deadlines','/calendar','/rooms','/updates','/sources','/settings'];
-      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(['/dashboard','/exams','/deadlines','/courses']);
+      const destinations = ['/dashboard','/deadlines','/calendar','/rooms','/courses','/updates','/sources','/settings'];
+      expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(['/dashboard','/deadlines','/calendar','/rooms']);
+      expect(mobile.getAllByRole('link').map(link=>link.textContent)).toEqual(['Home','Upcoming','Calendar','Classrooms']);
+      expect(desktop[0]!.getByRole('link',{name:'Exams & deadlines'}).getAttribute('href')).toBe('/deadlines');
       fireEvent.click(mobile.getByRole('button',{name:'More'}));
+      const moreSheet = within(mobile.getByRole('group',{name:'More pages'}));
+      expect(moreSheet.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(['/courses','/updates','/sources','/settings']);
       expect(mobile.getAllByRole('link').map(link=>link.getAttribute('href')).sort()).toEqual([...destinations].sort());
       expect(desktop.flatMap(nav=>nav.getAllByRole('link')).map(link=>link.getAttribute('href'))).toEqual(destinations);
       fireEvent.click(mobile.getByRole('link',{name:'Sources'}));
@@ -1372,5 +1376,94 @@ describe('React authentication state',()=>{
     expect(screen.getByRole('switch', { name: 'Sync by itself' })).toBeDefined();
     expect(screen.getByRole('switch', { name: 'Calendar alerts in Notifications' })).toBeDefined();
     expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDefined();
+  });
+
+  it('lists exams, assignments and quizzes in time order under This week, Next week and Later on /deadlines', () => {
+    state.mockApp.events = [
+      exam('exam-1', '2026-11-25'),
+      { ...exam('assign-1'), origin: 'lms', kind: 'da', title: 'Fictional Assignment 1', dueAt: '2026-11-23T12:00:00Z' },
+      { ...exam('quiz-1'), origin: 'vitol', kind: 'quiz', title: 'Fictional Quiz 1', dueAt: '2026-12-01T10:00:00Z' },
+      { ...exam('assign-2'), origin: 'lms', kind: 'da', title: 'Fictional Assignment 2', dueAt: '2026-12-10T10:00:00Z' },
+    ];
+    state.mockApp.sourceReports = {
+      vtop: { status: 'live_synced', isConfigured: true },
+      lms: { status: 'live_synced', isConfigured: true },
+      vitol: { status: 'live_synced', isConfigured: true },
+    };
+    const view = render(<DeadlinesScreen />);
+    expect(screen.getByRole('heading', { name: 'Exams and deadlines', level: 1 })).toBeDefined();
+
+    const thisWeek = screen.getByRole('region', { name: 'This week' });
+    expect([...thisWeek.querySelectorAll('[data-event-id]')].map(el => el.getAttribute('data-event-id'))).toEqual(['assign-1', 'exam-1']);
+    const nextWeek = screen.getByRole('region', { name: 'Next week' });
+    expect([...nextWeek.querySelectorAll('[data-event-id]')].map(el => el.getAttribute('data-event-id'))).toEqual(['quiz-1']);
+    const later = screen.getByRole('region', { name: 'Later' });
+    expect([...later.querySelectorAll('[data-event-id]')].map(el => el.getAttribute('data-event-id'))).toEqual(['assign-2']);
+
+    state.mockApp.events = [];
+    view.rerender(<DeadlinesScreen />);
+    expect(screen.queryByRole('region', { name: 'This week' })).toBeNull();
+    expect(screen.getByText('Nothing coming up.')).toBeDefined();
+  });
+
+  it('shows the shared Exams and deadlines tabs with exact hrefs, counts and aria-current across all four views', () => {
+    state.mockApp.events = [
+      exam('exam-1', '2026-11-25'),
+      { ...exam('assign-1'), origin: 'lms', kind: 'da', title: 'Fictional Assignment', dueAt: '2026-11-23T12:00:00Z' },
+      { ...exam('quiz-1'), origin: 'vitol', kind: 'quiz', title: 'Fictional Quiz', dueAt: '2026-12-01T10:00:00Z' },
+    ];
+    state.mockApp.review = [{ id: 'rev-1', source: 'lms', title: 'Unmatched Course', teachers: [], reason: 'not_in_timetable', suggestedClassIds: [], items: [] }];
+
+    const views: Array<[string, React.ReactElement]> = [
+      ['/deadlines', <DeadlinesScreen />],
+      ['/exams', <ExamsScreen />],
+      ['/assignments', <DeadlinesScreen source="lms" />],
+      ['/quizzes', <DeadlinesScreen source="vitol" />],
+    ];
+    for (const [activeHref, element] of views) {
+      const rendered = render(element);
+      expect(screen.getByRole('heading', { name: 'Exams and deadlines', level: 1 })).toBeDefined();
+      const tabs = within(screen.getByRole('navigation', { name: 'Exams and deadlines' })).getAllByRole('link');
+      expect(tabs.map(tab => tab.getAttribute('href'))).toEqual(['/deadlines', '/exams', '/assignments', '/quizzes']);
+      expect(tabs.map(tab => tab.textContent)).toEqual(['All4', 'Exams1', 'Assignments2', 'Quizzes1']);
+      expect(tabs.map(tab => tab.getAttribute('aria-current'))).toEqual(
+        ['/deadlines', '/exams', '/assignments', '/quizzes'].map(href => (href === activeHref ? 'page' : null))
+      );
+      rendered.unmount();
+    }
+  });
+
+  it('shows the calendar colour legend only with day-type data in Month and Week, and labels each day-type cell accessibly', () => {
+    state.mockApp.events = [];
+    state.mockApp.academicCalendar = [];
+    const view = render(<CalendarScreen onReconnectVtop={vi.fn()} />);
+    expect(screen.queryByRole('list', { name: 'What the colours mean' })).toBeNull();
+
+    state.mockApp.events = [exam('exam-nov', '2026-11-18')];
+    state.mockApp.academicCalendar = [
+      { id: 'teach-1', date: '2026-11-16', title: 'Instructional Day', type: 'instructional', category: 'General' },
+      { id: 'hol-1', date: '2026-11-17', title: 'Festival Holiday', type: 'holiday', category: 'General' },
+    ];
+    view.rerender(<CalendarScreen onReconnectVtop={vi.fn()} />);
+
+    const legend = screen.getByRole('list', { name: 'What the colours mean' });
+    expect([...legend.querySelectorAll('li')].map(li => li.textContent)).toEqual(['Teaching day', 'Exam day', 'Holiday', 'No classes']);
+
+    const teachCell = screen.getByRole('button', { name: 'Inspect 2026-11-16, 1 event, Teaching day' });
+    const holidayCell = screen.getByRole('button', { name: 'Inspect 2026-11-17, 1 event, Holiday' });
+    const examCell = screen.getByRole('button', { name: 'Inspect 2026-11-18, 1 event, Exam day' });
+    expect(teachCell.getAttribute('data-day-type')).toBe('instructional');
+    expect(holidayCell.getAttribute('data-day-type')).toBe('holiday');
+    expect(examCell.getAttribute('data-day-type')).toBe('exam');
+
+    fireEvent.click(holidayCell);
+    const details = screen.getByRole('region', { name: 'Selected date' });
+    expect(details.querySelector('.cal-selected-type')?.textContent).toBe('Holiday');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Week', exact: true }));
+    expect(screen.getByRole('list', { name: 'What the colours mean' })).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agenda', exact: true }));
+    expect(screen.queryByRole('list', { name: 'What the colours mean' })).toBeNull();
   });
 });

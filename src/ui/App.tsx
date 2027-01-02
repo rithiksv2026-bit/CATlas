@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Bell,CalendarDays,ChevronLeft,CircleHelp,ClipboardList,Download,House,Library,ListChecks,LogOut,Menu,Plug,Settings,Users,X} from 'lucide-react';
+import {Bell,CalendarDays,ChevronLeft,CircleHelp,Download,House,Library,ListChecks,LogOut,Menu,Plug,Settings,Users,X} from 'lucide-react';
 import {useApp} from './context/AppContext.js';
 import {usePhone} from './components/Phone.js';
 import {LandingScreen} from './screens/LandingScreen.js';
@@ -29,21 +29,20 @@ import {formatRelativeAge} from './format.js';
 import {LinkPhoneModal} from './components/LinkPhoneModal.js';
 import type {ScreenId} from './types.js';
 
-type NavItem={id:ScreenId;label:string;icon:typeof House};
+type NavItem={id:ScreenId;label:string;short?:string;icon:typeof House};
 const main:NavItem[]=[
   {id:'dashboard',label:'Home',icon:House},
-  {id:'courses',label:'Courses',icon:Library},
-  {id:'exams',label:'Exams',icon:ClipboardList},
-  {id:'deadlines',label:'Deadlines',icon:ListChecks},
+  {id:'deadlines',label:'Exams & deadlines',short:'Upcoming',icon:ListChecks},
   {id:'calendar',label:'Calendar',icon:CalendarDays},
   {id:'rooms',label:'Classrooms',icon:Users},
+  {id:'courses',label:'Courses',icon:Library},
 ];
 const tools:NavItem[]=[
   {id:'updates',label:'Notifications',icon:Bell},
   {id:'sources',label:'Sources',icon:Plug},
   {id:'settings',label:'Settings',icon:Settings},
 ];
-const phoneTabs:ScreenId[]=['dashboard','exams','deadlines','courses'];
+const phoneTabs:ScreenId[]=['dashboard','deadlines','calendar','rooms'];
 /** Where the back button of an inner page leads on a phone. */
 const parents:Partial<Record<ScreenId,ScreenId>>={'course-detail':'courses','exam-detail':'exams','room-detail':'rooms','new-deadline':'rooms',invite:'rooms'};
 const offlinePages:ScreenId[]=['dashboard','courses','course-detail','exams','exam-detail','calendar','deadlines','assignments','quizzes'];
@@ -127,8 +126,8 @@ export function App() {
     (vtop?.isConfigured ?? currentUser?.vtopConnected)===false));
   const isLanding=!isHelp && page!=='not-found' && page!=='calendar' && !isAuthenticated;
   const showWorkspace=isAuthenticated && !isLanding;
-  const active:ScreenId=page==='exam-detail'?'exams':page==='course-detail'?'courses':page==='assignments' || page==='quizzes'?'deadlines':
-    page==='room-detail' || page==='new-deadline' || page==='invite'?'rooms':page==='onboarding'?'help':page;
+  const active:ScreenId=page==='exams' || page==='exam-detail' || page==='assignments' || page==='quizzes'?'deadlines':
+    page==='course-detail'?'courses':page==='room-detail' || page==='new-deadline' || page==='invite'?'rooms':page==='onboarding'?'help':page;
   const unread=notifications.filter(item=>!item.isRead).length;
   const closeTutorial=useCallback(()=>{
     try { localStorage.setItem(TUTORIAL_KEY,'1'); } catch {}
@@ -188,8 +187,8 @@ export function App() {
   const badge=(id:ScreenId)=>id==='updates' && unread>0 ? {count:unread,label:`${unread} unread`}
     : id==='deadlines' && review.length>0 ? {count:review.length,label:`${review.length} to check`} : undefined;
   const count=(id:ScreenId)=>{ const mark=badge(id); return mark && <span className="count" aria-label={mark.label}>{mark.count}</span>; };
-  const navLink=({id,label,icon:Icon}:NavItem)=><Go to={id} key={id} className="nav-item" aria-current={active===id?'page':undefined} data-tour-target={id} onClick={()=>setMobileMore(false)}>
-    <Icon size={18} aria-hidden="true"/><span>{label}</span>{count(id)}
+  const navLink=({id,label,short,icon:Icon}:NavItem,compact=false)=><Go to={id} key={id} className="nav-item" aria-current={active===id?'page':undefined} data-tour-target={id} onClick={()=>setMobileMore(false)}>
+    <Icon size={18} aria-hidden="true"/><span>{compact && short ? short : label}</span>{count(id)}
   </Go>;
 
   // Hold on a plain shell until the first workspace answer, so that the start page does not flash.
@@ -216,14 +215,14 @@ export function App() {
     <header className="chrome ink">
       {phone && showWorkspace && !home ? <>
         {parent && <Go to={parent} className="p-round" data-back="" aria-label="Back"><ChevronLeft size={22} aria-hidden="true"/></Go>}
-        <span className="p-title" aria-hidden="true">{isHelp ? 'Help' : [...main,...tools].find(item=>item.id===(parent ?? active))?.label}</span>
+        <span className="p-title" aria-hidden="true">{isHelp ? 'Help' : [...main,...tools].find(item=>item.id===active)?.label}</span>
       </> : <Go to={isAuthenticated?'dashboard':'landing'} className="brand no-underline" aria-label="CATlas">
         <img src="/icons/catlas-eye.svg" width="36" height="36" alt=""/><span>CATlas</span>
       </Go>}
       {showWorkspace && <SyncButton onReconnectVtop={openSyncLogin}/>}
       {phone && showWorkspace && <Go to="updates" className="p-round" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}><Bell size={20} aria-hidden="true"/>{unread>0 && <span className="count" aria-hidden="true">{unread>9 ? '9+' : unread}</span>}</Go>}
-      {showWorkspace && <nav className="nav" aria-label="Main navigation">{main.map(navLink)}</nav>}
-      {showWorkspace && <nav className="nav" aria-label="Workspace">{tools.map(navLink)}{installItem}</nav>}
+      {showWorkspace && <nav className="nav" aria-label="Main navigation">{main.map(item=>navLink(item))}</nav>}
+      {showWorkspace && <nav className="nav" aria-label="Workspace">{tools.map(item=>navLink(item))}{installItem}</nav>}
       <div className="chrome-foot">
         {showWorkspace && <p>{currentUser?.portalId || (currentUser?.workspace ? 'My workspace' : currentUser?.studentId)}</p>}
         <button type="button" className="icon-btn only-wide" aria-label="Help" title="Help" aria-current={isHelp?'page':undefined} onClick={openHelp}><CircleHelp size={18} aria-hidden="true"/></button>
@@ -255,12 +254,12 @@ export function App() {
       <AppTutorial step={tutorialStep} onStep={setTutorialStep} onClose={closeTutorial} onHelp={openHelp}/>}
     {showWorkspace && <nav ref={mobileNavRef} className="tabbar" aria-label="Mobile navigation">
       {mobileMore && <div className="more-sheet" role="group" aria-label="More pages">
-        {more.map(navLink)}
+        {more.map(item=>navLink(item))}
         <button type="button" className="nav-item" onClick={()=>{setMobileMore(false);openHelp();}}><CircleHelp size={18} aria-hidden="true"/><span>Help</span></button>
         {!isOffline && <button type="button" className="nav-item" onClick={()=>{setMobileMore(false);void logout();}}><LogOut size={18} aria-hidden="true"/><span>Sign out</span></button>}
         {installItem}
       </div>}
-      {phoneTabs.map(id=>navLink(main.find(item=>item.id===id)!))}
+      {phoneTabs.map(id=>navLink(main.find(item=>item.id===id)!,true))}
       <button type="button" className="nav-item" aria-expanded={mobileMore} aria-current={more.some(item=>item.id===active)?'page':undefined} onClick={()=>setMobileMore(!mobileMore)}>
         <Menu size={18} aria-hidden="true"/><span>More</span>{!mobileMore && !phone && count('updates')}
       </button>

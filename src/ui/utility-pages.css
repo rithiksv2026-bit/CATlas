@@ -95,11 +95,49 @@
 .u-invite-qr img { display: block; max-width: 100%; height: auto; border-radius: 14px; }
 .u-invite-body { display: grid; gap: 14px; min-width: 0; }
 
+/* Calendar day-type colours and legend */
+.cal-page { --day-teach: var(--ok); --day-exam: var(--vtop); --day-holiday: var(--room-text); }
+.cal-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.cal-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0; padding: 0; list-style: none; color: var(--ink-2); font-size: .8125rem; }
+.cal-legend li, .cal-selected-type { display: inline-flex; align-items: center; gap: 7px; }
+.cal-selected-type { margin-top: 4px; color: var(--ink-2); font-size: .8438rem; }
+.cal-swatch { flex: none; width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--line-2); background: var(--surface-2); }
+.cal-swatch[data-day-type=instructional] { border-color: color-mix(in srgb, var(--day-teach) 55%, transparent); background: color-mix(in srgb, var(--day-teach) 28%, var(--surface)); }
+.cal-swatch[data-day-type=exam] { border-color: color-mix(in srgb, var(--day-exam) 65%, transparent); background: color-mix(in srgb, var(--day-exam) 36%, var(--surface)); }
+.cal-swatch[data-day-type=holiday] { border-color: color-mix(in srgb, var(--day-holiday) 65%, transparent); background: color-mix(in srgb, var(--day-holiday) 36%, var(--surface)); }
+.cal-swatch[data-day-type=no_instructional] { border-color: var(--line-2); background: var(--surface-2); }
+
+/* Higher specificity + !important lets day tints survive phone.css without editing it. */
+.cal-page .cal-days .cal-cell[data-day-type=instructional] { --day-c: var(--day-teach); background: color-mix(in srgb, var(--day-teach) 13%, var(--surface)) !important; }
+.cal-page .cal-days .cal-cell[data-day-type=exam] { --day-c: var(--day-exam); background: color-mix(in srgb, var(--day-exam) 24%, var(--surface)) !important; }
+.cal-page .cal-days .cal-cell[data-day-type=holiday] { --day-c: var(--day-holiday); background: color-mix(in srgb, var(--day-holiday) 24%, var(--surface)) !important; }
+.cal-page .cal-days .cal-cell[data-day-type=no_instructional] { background: var(--surface-2) !important; }
+.cal-page .cal-days .cal-cell[data-day-type=exam]:not([aria-current=date]) .cal-num { color: var(--day-exam); }
+.cal-page .cal-days .cal-cell[data-day-type=holiday]:not([aria-current=date]) .cal-num { color: var(--day-holiday); }
+.cal-page .cal-days .cal-cell[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--brand); }
+.cal-page .cal-type[data-day-type=instructional] { color: var(--day-teach); }
+.cal-page .cal-type[data-day-type=exam] { color: var(--day-exam); }
+.cal-page .cal-type[data-day-type=holiday] { color: var(--day-holiday); }
+.cal-page .cal-type[data-day-type=no_instructional] { color: var(--ink-3); }
+
+@media (min-width: 861px) {
+  .cal-page .cal-days .cal-cell[data-day-type=instructional],
+  .cal-page .cal-days .cal-cell[data-day-type=exam],
+  .cal-page .cal-days .cal-cell[data-day-type=holiday] { box-shadow: inset 0 3px 0 0 var(--day-c); }
+  .cal-page .cal-days .cal-cell[data-day-type=instructional][aria-pressed=true],
+  .cal-page .cal-days .cal-cell[data-day-type=exam][aria-pressed=true],
+  .cal-page .cal-days .cal-cell[data-day-type=holiday][aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--brand), inset 0 3px 0 0 var(--day-c); }
+  .cal-page .cal-days .cal-cell[data-outside-month][data-day-type] { opacity: .5; }
+}
+
 @media (max-width: 1100px) {
   .u-room-layout { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 
 @media (max-width: 860px) {
+  .app[data-shell] nav.tabs { padding: 3px; }
+  .app[data-shell] nav.tabs > a { flex: 1 1 auto; padding: 0 6px; font-size: .8125rem; white-space: nowrap; }
+  .app[data-shell] nav.tabs .num { margin-left: 3px; font-size: .75rem; }
   .tabbar .more-sheet [data-install] { grid-column: 1 / -1; flex-direction: row; min-height: 56px; }
   .u-faq { border-radius: 24px; }
   .u-faq details + details { border-color: var(--line); }

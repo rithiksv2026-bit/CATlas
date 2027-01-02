@@ -6,6 +6,7 @@ import {Go} from '../components/Go.js';
 import {PhoneTickets} from '../components/Phone.js';
 import {useApp} from '../context/AppContext.js';
 import {examName, isPastExam} from '../courses.js';
+import {DeadlinesHeader} from './DeadlinesScreen.js';
 import type {CanonicalEvent} from '../types.js';
 
 const ORDER = ['CAT 1', 'CAT 2', 'CAT', 'Lab FAT', 'FAT'];
@@ -34,7 +35,7 @@ export function ExamsScreen({onOpenVtop}: {onOpenVtop?: () => void} = {}) {
   const vtop = sourceReports.vtop, signedOut = vtop?.status === 'auth_required' || vtop?.status === 'unconfigured';
   const names = [...new Set(upcoming.map(examGroup))];
   return <div className="page">
-    <header className="page-head"><div><h1>Exams</h1></div></header>
+    <DeadlinesHeader active="exams"/>
     <section aria-label="Upcoming exams" className="stack">
       {names.map(name => <div key={name} className="section"><h2>{name}</h2><PhoneTickets exams={upcoming.filter(exam => examGroup(exam) === name)}/></div>)}
       {!upcoming.length && <div className="empty">
