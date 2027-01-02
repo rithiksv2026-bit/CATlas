@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CATlas Connect",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Brings your VIT Chennai exams, assignments and quizzes into CATlas from the portals you are signed in to.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "alarms", "offscreen", "background"],
@@ -14,5 +14,5 @@
     {"matches": ["https://lms.vit.ac.in/*", "https://vitolcc.vit.ac.in/*", "https://vitolcc1.vit.ac.in/*", "https://vitolcc2.vit.ac.in/*"], "js": ["moodle.js"], "run_at": "document_idle"},
     {"matches": ["https://catalystcc.vercel.app/*"], "js": ["bridge.js"], "run_at": "document_start"}
   ],
-  "content_security_policy": {"extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://catalystcc.vercel.app https://lms.vit.ac.in https://vitolcc.vit.ac.in https://vitolcc1.vit.ac.in https://vitolcc2.vit.ac.in; base-uri 'none'; form-action 'none'"}
+  "content_security_policy": {"extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://catalystcc.vercel.app https://vtopcc.vit.ac.in https://lms.vit.ac.in https://vitolcc.vit.ac.in https://vitolcc1.vit.ac.in https://vitolcc2.vit.ac.in; base-uri 'none'; form-action 'none'"}
 }

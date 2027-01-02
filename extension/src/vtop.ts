@@ -1,4 +1,4 @@
-import {readVtop} from './read.js';
+import {readVtop, vtopAccount} from './read.js';
 import {fillSignIn} from './fill.js';
 import {send, type PortalContext} from './messages.js';
 
@@ -9,6 +9,8 @@ async function run() {
   if (running) return;
   running = true;
   try {
+    const account = vtopAccount(document.documentElement.outerHTML);
+    if (account) await send({type: 'signed_in', source, account});
     const context = await send<PortalContext>({type: 'context', source});
     if (!context.run) return;
     const started = () => send({type: 'progress', source, state: 'reading'});

@@ -14,7 +14,7 @@ const login = `<!doctype html><html><head><title>VIT Chennai - VTOP</title></hea
 const courses = [['CH1001', 'TEST1001', 'Fictional Physics', 'A1+TA1', 'IRIS EXAMPLE - SENSE'], ['CH1002', 'TEST1002', 'Imaginary Algebra', 'B1+TB1', 'OMAR SAMPLE - SAS']];
 const log = [], logins = {vtop: [], lms: [], vitol: []};
 const PASSWORD = 'fictional-secret';
-let vtopRequests = 0;
+let vtopRequests = 0, vtopPages = 0, lmsPassword = PASSWORD;
 
 function vtop(req, res, url, body) {
   const signedIn = /(?:^|; )JSESSIONID=ok/.test(req.headers.cookie || '');
@@ -27,7 +27,7 @@ function vtop(req, res, url, body) {
     return page(login);
   }
   if (!signedIn) return page('', 302, {Location: '/vtop/login'});
-  if (url.pathname === '/vtop/content') return page(shell(''));
+  if (url.pathname === '/vtop/content') { vtopPages++; return page(shell('')); }
   if (req.method !== 'POST') return page('Not found', 404);
   vtopRequests++;
   const form = new URLSearchParams(body);
@@ -52,11 +52,11 @@ function moodle(req, res, url, body, host) {
   const signedIn = /MoodleSession=ok/.test(req.headers.cookie || '');
   const page = (html, status = 200, headers = {}) => { res.writeHead(status, {'Content-Type': 'text/html', ...headers}); res.end(html); };
   if (url.pathname === '/login/index.php' && req.method === 'POST') {
-    const sent = new URLSearchParams(body), right = sent.get('logintoken') === 't' && sent.get('username') === '24TST0001' && sent.get('password') === PASSWORD;
+    const sent = new URLSearchParams(body), right = sent.get('logintoken') === 't' && sent.get('username') === '24TST0001' && sent.get('password') === (lms ? lmsPassword : PASSWORD);
     logins[lms ? 'lms' : 'vitol'].push(right);
     if (right) return page('', 303, {'Set-Cookie': 'MoodleSession=ok; Path=/; Secure; HttpOnly', Location: '/my/'});
   }
-  if (url.pathname === '/login/index.php') return page((req.method === 'POST' ? '<div id="loginerrormessage">Invalid login, please try again</div>' : '') + '<!doctype html><title>Log in</title><form action="/login/index.php" method="post"><input name="logintoken" value="t"><input name="username"><input type="password" name="password"></form>');
+  if (url.pathname === '/login/index.php') return page((req.method === 'POST' ? '<div id="loginerrormessage">Invalid login, please try again</div>' : '') + '<!doctype html><title>Log in</title><form action="/login/index.php" method="post"><input name="logintoken" value="t"><input name="username"><input type="password" name="password"><button>Log in</button></form>');
   if (url.pathname === '/signin-for-test') return page('', 302, {'Set-Cookie': 'MoodleSession=ok; Path=/; Secure; HttpOnly', Location: '/my/'});
   if (!signedIn) return page('', 303, {Location: '/login/index.php'});
   const wrap = (html, id = 'page-my-index') => `<!doctype html><html><head><script>M={};M.cfg = {"wwwroot":"https://${host}","sesskey":"${SESSKEY}","userId":4242};</script></head><body id="${id}">${html}</body></html>`;
@@ -85,7 +85,9 @@ https.createServer({cert: readFileSync(cert), key: readFileSync(key)}, (req, res
   req.on('data', chunk => { body += chunk; });
   req.on('end', () => {
     const host = (req.headers.host || '').split(':')[0], url = new URL(req.url, 'https://' + host);
-    if (url.pathname === '/__log') { res.end(JSON.stringify({log, logins, vtopRequests})); return; }
+    if (url.pathname === '/__log') { res.end(JSON.stringify({log, logins, vtopRequests, vtopPages})); return; }
+    // The student changes the LMS password on LMS. VTOP goes on publishing the old one.
+    if (url.pathname === '/__lms-password') { lmsPassword = url.searchParams.get('to'); res.end(); return; }
     if (host === 'vtopcc.vit.ac.in') vtop(req, res, url, body); else moodle(req, res, url, body, host);
   });
 }).listen(Number(port), '127.0.0.1', () => console.log('mock portals ready'));

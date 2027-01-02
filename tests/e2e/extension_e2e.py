@@ -57,6 +57,8 @@ try:
         site.evaluate("code=>window.postMessage({to:'catlas-connect',type:'pair',code},location.origin)", code)
         wait_for(lambda: worker.evaluate('chrome.storage.local.get("token").then(x=>!!x.token)'), what='pairing')
         ok('one click links the browser', True)
+        # Sign-ins that come from VTOP by themselves are covered in saved-logins.mjs. Adding one below turns them on again.
+        worker.evaluate('chrome.storage.local.set({autofillOff:true})')
         wait_for(lambda: all(portals().get(s, {}).get('state') == 'signed_out' for s in ['vtop', 'lms', 'vitol']), what='signed-out states')
         ok('signed-out portals are reported as signed out, not as errors', True)
         for page in ctx.pages:

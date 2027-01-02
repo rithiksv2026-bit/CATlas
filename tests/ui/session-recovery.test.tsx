@@ -41,6 +41,27 @@ const signedIn = () => waitFor(()=>expect(text('auth')).toBe('true'));
 beforeEach(()=>{localStorage.clear();window.scrollTo=vi.fn();});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();localStorage.clear();});
 
+describe('VTOP stays signed in while CATlas is open',()=>{
+  afterEach(()=>{vi.useRealTimers();Reflect.deleteProperty(document,'hidden');});
+  it('keeps VTOP awake from a hidden tab, and stops a working day after the student last looked',async()=>{
+    let visits = 0;
+    vi.stubGlobal('fetch',vi.fn(async(path:string)=>{
+      if (path==='/api/v1/vtop-keepalive') { visits++; return Response.json({success:true,alive:true}); }
+      return Response.json({...workspace,statusReports:{vtop:{source:'vtop',isConfigured:true,status:'live_synced'}}});
+    }));
+    vi.useFakeTimers({shouldAdvanceTime:true});
+    render(<AppProvider><Probe/></AppProvider>);
+    await signedIn();
+    Object.defineProperty(document,'hidden',{configurable:true,value:true});
+    await vi.advanceTimersByTimeAsync(60*60_000);
+    expect(visits).toBeGreaterThanOrEqual(11);
+    await vi.advanceTimersByTimeAsync(7.2*60*60_000);
+    const working = visits;
+    await vi.advanceTimersByTimeAsync(2*60*60_000);
+    expect(visits).toBe(working);
+  });
+});
+
 describe('Work in progress survives a VTOP sign-in attempt',()=>{
   it('keeps following a queued sync after a rejected sign-in',async()=>{
     const job = {id:'job',source:'lms',status:'running'};

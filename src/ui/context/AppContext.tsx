@@ -693,9 +693,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const epoch = authEpoch.current;
     const intervalMs = 5 * 60 * 1000;
     const resumeMinGapMs = 4 * 60 * 1000;
-    let lastKeepaliveAt = Date.now();
+    // An open CATlas tab keeps VTOP signed in while the student uses other tabs, for a working day after they last looked.
+    const awakeMs = 8 * 60 * 60 * 1000;
+    let lastKeepaliveAt = Date.now(), lastSeenAt = Date.now();
     const ping = async () => {
-      if (document.hidden || epoch !== authEpoch.current) return;
+      if (!document.hidden) lastSeenAt = Date.now();
+      if (Date.now() - lastSeenAt > awakeMs || epoch !== authEpoch.current) return;
       lastKeepaliveAt = Date.now();
       try {
         const res = await fetch('/api/v1/vtop-keepalive', { method: 'POST', credentials: 'same-origin' });
@@ -709,6 +712,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
     const onVisibilityChange = () => {
+      lastSeenAt = Date.now();
       if (!document.hidden && Date.now() - lastKeepaliveAt >= resumeMinGapMs) {
         void ping();
       }

@@ -14,7 +14,11 @@ export type PortalMessage =
   | {type: 'context'; source: Source}
   | {type: 'progress'; source: Source; state: 'signed_out' | 'failed' | 'reading'; message?: string; forced?: boolean}
   /** The sign-in form is on screen: ask for the login to put into it. */
-  | {type: 'login'; source: Source; /** This is VTOP's first page, not the form itself. */ first?: boolean}
+  | {type: 'login'; source: Source; /** This is VTOP's first page, not the form itself. */ first?: boolean; /** The page says that the last password was wrong. */ refused?: boolean}
+  /** The student pressed the sign-in button. Kept in memory until the portal accepts or refuses it. */
+  | {type: 'typed'; source: 'lms' | 'vitol'; username: string; password: string}
+  /** This page belongs to a signed-in student. */
+  | {type: 'signed_in'; source: Source; account: string}
   | {type: 'accounts'; source: 'vtop'; account: string; accounts: PortalAccounts}
   | {type: 'upload'; source: Source; account: string; upload: CompanionUpload; timetable?: VerifiedTimetable};
 /** Sent by the popup or by the CATlas page. */
@@ -22,7 +26,7 @@ export type ControlMessage = {type: 'status'} | {type: 'sync'} | {type: 'pair'; 
 /** Sent by the worker to its own background page. */
 export interface OffscreenRequest {type: 'offscreen-read'; source: 'lms' | 'vitol'; host: string; timetable?: VerifiedTimetable; login?: Pick<PortalLogin, 'username' | 'password'>}
 export type PortalAccounts = Partial<Record<'lms' | 'vitol', PortalAccount>>;
-export interface LoginReply {login?: Pick<PortalLogin, 'username' | 'password'>; /** CATlas opened this tab, so it may go on from VTOP's first page to the student form. */ assist?: boolean}
+export interface LoginReply {login?: Pick<PortalLogin, 'username' | 'password'>; /** The portal no longer accepts the saved password. */ outdated?: boolean; /** CATlas opened this tab, so it may go on from VTOP's first page to the student form. */ assist?: boolean}
 export interface PortalContext {run: boolean; forced?: boolean; calendarDue?: boolean; /** VTOP's page with the LMS and VITOL accounts is wanted. */ accounts?: boolean; timetable?: VerifiedTimetable}
 
 export const send = <T>(message: PortalMessage | ControlMessage) => chrome.runtime.sendMessage(message) as Promise<T>;
