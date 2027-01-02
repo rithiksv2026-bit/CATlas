@@ -5,10 +5,10 @@ import {ReviewTray} from '../components/ReviewTray.js';
 import {StopList} from '../components/StopList.js';
 import {useApp} from '../context/AppContext.js';
 import {formatIstDateTime, safeHref} from '../format.js';
-import {upcomingStops} from '../timeline.js';
+import {dayDistance, upcomingStops, type Stop} from '../timeline.js';
 import type {CanonicalEvent, SourceStatusReport} from '../types.js';
 
-const TABS = [{source: 'lms', to: 'assignments', name: 'LMS', what: 'assignments'}, {source: 'vitol', to: 'quizzes', name: 'VITOL', what: 'quizzes'}] as const;
+const SOURCES = [{source: 'lms', to: 'assignments', name: 'LMS', what: 'assignments'}, {source: 'vitol', to: 'quizzes', name: 'VITOL', what: 'quizzes'}] as const;
 
 function statusNote(name: string, report?: SourceStatusReport) {
   if (report?.status === 'auth_required') return `${name} signed you out.`;
@@ -27,29 +27,76 @@ function WorkRows({items}: {items: CanonicalEvent[]}) {
   })}</ul>;
 }
 
-export function DeadlinesScreen({source: asked}: {source?: 'lms' | 'vitol'}) {
-  const {events, sourceReports, review = []} = useApp();
-  const stops = upcomingStops(events).filter(stop => stop.line !== 'vtop');
-  // Without a chosen tab, open the portal with the nearest deadline.
-  const source = asked ?? (stops[0]?.line === 'vitol' ? 'vitol' : 'lms');
-  const tab = TABS.find(item => item.source === source)!, report = sourceReports[source];
-  const ahead = stops.filter(stop => stop.line === source), aheadIds = new Set(ahead.map(stop => stop.event.id));
-  const rest = events.filter(event => event.origin === source && !aheadIds.has(event.id));
+export function DeadlinesHeader({active}: {active: 'deadlines' | 'exams' | 'assignments' | 'quizzes'}) {
+  const {events, review = []} = useApp();
+  const stops = upcomingStops(events);
+  const exams = stops.filter(stop => stop.line === 'vtop').length;
+  const assignments = stops.filter(stop => stop.line === 'lms').length + review.filter(course => course.source === 'lms').length;
+  const quizzes = stops.filter(stop => stop.line === 'vitol').length + review.filter(course => course.source === 'vitol').length;
+  const tabs = [
+    {to: 'deadlines', label: 'All', count: exams + assignments + quizzes},
+    {to: 'exams', label: 'Exams', count: exams},
+    {to: 'assignments', label: 'Assignments', count: assignments},
+    {to: 'quizzes', label: 'Quizzes', count: quizzes},
+  ] as const;
+  return <>
+    <header className="page-head"><div><h1>Exams and deadlines</h1></div></header>
+    <nav className="tabs" aria-label="Exams and deadlines">{tabs.map(tab => <Go key={tab.to} to={tab.to} aria-current={tab.to === active ? 'page' : undefined}>
+      {tab.label}{tab.count > 0 && <span className="num">{tab.count}</span>}
+    </Go>)}</nav>
+  </>;
+}
+
+function splitRest(events: CanonicalEvent[], aheadIds: Set<string>) {
+  const rest = events.filter(event => !aheadIds.has(event.id));
   const finished = rest.filter(event => event.status === 'completed' || event.status === 'cancelled');
   const undated = rest.filter(event => !finished.includes(event) && !event.dueAt && !event.calendarDate && !event.startsOn);
   const passed = rest.filter(event => !finished.includes(event) && !undated.includes(event)).sort((a, b) => (b.dueAt ?? b.startsOn ?? '').localeCompare(a.dueAt ?? a.startsOn ?? ''));
+  return [['No date published', undated], ['Past their deadline', passed], ['Finished', finished]] as const;
+}
+
+export function DeadlinesScreen({source}: {source?: 'lms' | 'vitol'}) {
+  const {events, sourceReports} = useApp();
+  const allStops = upcomingStops(events);
+
+  if (!source) {
+    const aheadIds = new Set(allStops.map(stop => stop.event.id));
+    const groups: Array<[string, Stop[]]> = [
+      ['This week', allStops.filter(stop => dayDistance(stop.day) <= 6)],
+      ['Next week', allStops.filter(stop => { const d = dayDistance(stop.day); return d >= 7 && d <= 13; })],
+      ['Later', allStops.filter(stop => dayDistance(stop.day) > 13)],
+    ];
+    const problems = SOURCES.map(item => ({note: statusNote(item.name, sourceReports[item.source]), configured: !!sourceReports[item.source]?.isConfigured}))
+      .filter((item): item is {note: string; configured: boolean} => Boolean(item.note));
+    const notes = [...new Set(problems.map(item => item.note))];
+    const sections = splitRest(events.filter(event => event.origin === 'lms' || event.origin === 'vitol'), aheadIds);
+    return <div className="page">
+      <DeadlinesHeader active="deadlines"/>
+      {notes.length > 0 && <div className="notice" data-tone={problems.some(item => item.configured) ? 'warn' : undefined} role="status">
+        <p>{notes.join(' ')}</p>
+        <Go className="link" to="sources">Open Sources</Go>
+      </div>}
+      {allStops.length > 0 ? groups.map(([heading, items]) => items.length > 0 &&
+        <section key={heading} className="section" aria-label={heading}><h2>{heading}</h2><StopList stops={items} first={50}/></section>)
+        : <div className="empty"><p>Nothing coming up.</p></div>}
+      <ReviewTray/>
+      {sections.map(([name, items]) => items.length > 0 &&
+        <section key={name} className="section" aria-label={name}><details open={name === 'No date published'}><summary className="font-semibold">{name} <span className="faint num">{items.length}</span></summary><WorkRows items={items}/></details></section>)}
+    </div>;
+  }
+
+  const tab = SOURCES.find(item => item.source === source)!, report = sourceReports[source];
+  const ahead = allStops.filter(stop => stop.line === source), aheadIds = new Set(ahead.map(stop => stop.event.id));
+  const sections = splitRest(events.filter(event => event.origin === source), aheadIds);
   const note = statusNote(tab.name, report);
   return <div className="page">
-    <header className="page-head"><div><h1>Deadlines</h1></div></header>
-    <nav className="tabs" aria-label="Deadline sources">{TABS.map(item => <Go key={item.source} to={item.to} aria-current={item.source === source ? 'page' : undefined}>
-      {item.name} {item.what}<span className="num">{stops.filter(stop => stop.line === item.source).length + review.filter(course => course.source === item.source).length || ''}</span>
-    </Go>)}</nav>
+    <DeadlinesHeader active={tab.to}/>
     {note && <div className="notice" data-tone={report?.isConfigured ? 'warn' : undefined} role="status"><p>{note}</p><Go className="link" to="sources">Open Sources</Go></div>}
     <section className="section" aria-label={`Upcoming ${tab.what}`}>
       {ahead.length ? <StopList stops={ahead}/> : !note && <div className="empty"><p>{report?.lastSuccessfulSyncAt ? `No ${tab.what} due.` : `Sync ${tab.name} to check for ${tab.what}.`}</p></div>}
     </section>
-    <ReviewTray source={asked}/>
-    {([['No date published', undated], ['Past their deadline', passed], ['Finished', finished]] as const).map(([name, items]) => items.length > 0 &&
+    <ReviewTray source={source}/>
+    {sections.map(([name, items]) => items.length > 0 &&
       <section key={name} className="section" aria-label={name}><details open={name === 'No date published'}><summary className="font-semibold">{name} <span className="faint num">{items.length}</span></summary><WorkRows items={items}/></details></section>)}
   </div>;
 }
